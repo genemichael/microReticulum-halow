@@ -82,7 +82,12 @@ static void rns_task(void*) {
 			RNS::Transport::register_interface(tcp_interface);
 		}
 #ifdef CONFIG_RNS_UDP
-		udp = new UdpInterface("WIFI_STA_DEF", CONFIG_RNS_UDP_PORT, "UdpBroadcast");
+#ifdef CONFIG_RNS_UDP_UNICAST
+		const bool udp_unicast = true;
+#else
+		const bool udp_unicast = false;
+#endif
+		udp = new UdpInterface("WIFI_STA_DEF", CONFIG_RNS_UDP_PORT, udp_unicast, "UdpBroadcast");
 		udp_interface = udp;
 		udp_interface.mode(RNS::Type::Interface::MODE_GATEWAY);
 		RNS::Transport::register_interface(udp_interface);
@@ -167,10 +172,11 @@ static void rns_task(void*) {
 
 			if (now - last_status_ms >= RNS_STATUS_EVERY_S * 1000ULL) {
 				last_status_ms = now;
-				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u heap_free=%u heap_min=%u\n",
+				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u udp_uni_tx=%u udp_dup_rx=%u udp_nbrs=%u heap_free=%u heap_min=%u\n",
 					(int)tcp_up, (unsigned)(tcp ? tcp->tx_frames() : 0), (unsigned)(tcp ? tcp->rx_frames() : 0),
 					(int)(tcp2 ? tcp2->connected() : 0), (unsigned)(tcp2 ? tcp2->tx_frames() : 0), (unsigned)(tcp2 ? tcp2->rx_frames() : 0),
 					(int)(udp ? udp->online() : 0), (unsigned)(udp ? udp->tx_frames() : 0), (unsigned)(udp ? udp->rx_frames() : 0), (unsigned)(udp ? udp->tx_errors() : 0),
+					(unsigned)(udp ? udp->unicast_tx() : 0), (unsigned)(udp ? udp->dup_rx() : 0), (unsigned)(udp ? udp->neighbours() : 0),
 					(unsigned)heap_caps_get_free_size(MALLOC_CAP_DEFAULT),
 					(unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT));
 			}

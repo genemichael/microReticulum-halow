@@ -10,13 +10,15 @@
 #include <string.h>
 
 #define UDP_REOPEN_MS 5000
+#define NEIGHBOUR_TTL_MS 900000   // 15 minutes without hearing a neighbour
+#define SEEN_WINDOW_MS 1000       // two copies of one packet arrive well inside this
 
 using namespace RNS;
 
 static uint64_t now_ms() { return Utilities::OS::ltime(); }
 
-UdpInterface::UdpInterface(const char* ifkey, uint16_t port, const char* name)
-	: InterfaceImpl(name), _ifkey(ifkey), _port(port) {
+UdpInterface::UdpInterface(const char* ifkey, uint16_t port, bool unicast_copies, const char* name)
+	: InterfaceImpl(name), _ifkey(ifkey), _port(port), _unicast_copies(unicast_copies) {
 	_IN = true;
 	_OUT = true;
 	_HW_MTU = HW_MTU;
@@ -47,6 +49,7 @@ bool UdpInterface::open_socket() {
 		return false;
 	}
 	_own_addr = ip.ip.addr;
+	_netmask = ip.netmask.addr;
 	_broadcast_addr = ip.ip.addr | ~ip.netmask.addr;
 
 	int s = socket(AF_INET, SOCK_DGRAM, 0);
@@ -72,7 +75,7 @@ bool UdpInterface::open_socket() {
 	struct in_addr b; b.s_addr = _broadcast_addr;
 	char bbuf[16];
 	inet_ntoa_r(b, bbuf, sizeof(bbuf));
-	INFOF("UdpInterface: listening on port %u, broadcasting to %s", _port, bbuf);
+	INFOF("UdpInterface: listening on port %u, broadcasting to %s, unicast copies %s", _port, bbuf, _unicast_copies ? "on" : "off");
 	return true;
 }
 
@@ -90,6 +93,8 @@ void UdpInterface::loop() {
 		ssize_t n = recvfrom(_sock, _rxbuf, sizeof(_rxbuf), 0, (struct sockaddr*)&from, &fromlen);
 		if (n <= 0) break;
 		if (from.sin_addr.s_addr == _own_addr) continue;   // our own broadcast, if the stack returns it
+		heard(from.sin_addr.s_addr);
+		if (seen_before(_rxbuf, (size_t)n)) { _dup_rx++; continue; }
 		_rx_frames++;
 		Bytes data(_rxbuf, (size_t)n);
 		try { InterfaceImpl::handle_incoming(data); }
@@ -110,6 +115,18 @@ bool UdpInterface::send_outgoing(const Bytes& data) {
 			ok = (n == (ssize_t)data.size());
 			if (ok) _tx_frames++;
 			else { _tx_errors++; DEBUGF("UdpInterface: sendto failed, errno %d", errno); }
+			if (_unicast_copies) {
+				uint64_t now = now_ms();
+				for (unsigned i = 0; i < MAX_NEIGHBOURS; i++) {
+					if (_neighbours[i].addr == 0) continue;
+					if (now - _neighbours[i].last_ms > NEIGHBOUR_TTL_MS) { _neighbours[i].addr = 0; continue; }
+					to.sin_addr.s_addr = _neighbours[i].addr;
+					if (sendto(_sock, data.data(), data.size(), 0, (struct sockaddr*)&to, sizeof(to)) == (ssize_t)data.size()) {
+						_unicast_tx++;
+						ok = true;
+					}
+				}
+			}
 		}
 		InterfaceImpl::handle_outgoing(data);
 	}
@@ -118,4 +135,50 @@ bool UdpInterface::send_outgoing(const Bytes& data) {
 		ok = false;
 	}
 	return ok;
+}
+
+// Remember a source address on our subnet as a neighbour. When the table is full the
+// neighbour heard longest ago is replaced.
+void UdpInterface::heard(uint32_t addr) {
+	if (addr == 0 || addr == _broadcast_addr) return;
+	if ((addr & _netmask) != (_own_addr & _netmask)) return;
+	uint64_t now = now_ms();
+	for (unsigned i = 0; i < MAX_NEIGHBOURS; i++) {
+		if (_neighbours[i].addr == addr) { _neighbours[i].last_ms = now; return; }
+	}
+	unsigned slot = 0;
+	for (unsigned i = 0; i < MAX_NEIGHBOURS; i++) {
+		if (_neighbours[i].addr == 0) { slot = i; break; }
+		if (_neighbours[i].last_ms < _neighbours[slot].last_ms) slot = i;
+	}
+	_neighbours[slot].addr = addr;
+	_neighbours[slot].last_ms = now;
+	struct in_addr a; a.s_addr = addr;
+	char abuf[16];
+	inet_ntoa_r(a, abuf, sizeof(abuf));
+	INFOF("UdpInterface: new neighbour %s", abuf);
+}
+
+unsigned UdpInterface::neighbours() const {
+	unsigned n = 0;
+	uint64_t now = now_ms();
+	for (unsigned i = 0; i < MAX_NEIGHBOURS; i++) {
+		if (_neighbours[i].addr != 0 && now - _neighbours[i].last_ms <= NEIGHBOUR_TTL_MS) n++;
+	}
+	return n;
+}
+
+// True when the same datagram arrived within SEEN_WINDOW_MS. FNV-1a over the bytes.
+bool UdpInterface::seen_before(const uint8_t* buf, size_t len) {
+	uint32_t h = 2166136261u;
+	for (size_t i = 0; i < len; i++) { h ^= buf[i]; h *= 16777619u; }
+	uint64_t now = now_ms();
+	for (unsigned i = 0; i < SEEN_SLOTS; i++) {
+		if (_seen[i].at_ms != 0 && _seen[i].hash == h && _seen[i].len == (uint16_t)len && now - _seen[i].at_ms <= SEEN_WINDOW_MS) return true;
+	}
+	_seen[_seen_next].hash = h;
+	_seen[_seen_next].len = (uint16_t)len;
+	_seen[_seen_next].at_ms = now;
+	_seen_next = (_seen_next + 1) % SEEN_SLOTS;
+	return false;
 }

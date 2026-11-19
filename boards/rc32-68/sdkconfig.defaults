@@ -31,3 +31,5 @@ CONFIG_EXAMPLE_MESH_ID="example-mesh"
 CONFIG_EXAMPLE_MESH_IPV4_PREFIX="10.9.9."
 CONFIG_RNS_TCP_HOST="192.0.2.10"
 CONFIG_RNS_TCP_PORT=4242
+# Room for a burst of Reticulum datagrams between two passes of the Reticulum task (default is 6).
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=32

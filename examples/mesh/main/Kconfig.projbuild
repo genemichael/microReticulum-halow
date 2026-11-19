@@ -37,6 +37,17 @@ config RNS_UDP_PORT
 	default 4242
 	depends on RNS_UDP
 
+config RNS_UDP_UNICAST
+	bool "Also send each packet straight to every neighbour heard recently"
+	default y
+	depends on RNS_UDP
+	help
+	    A radio sends a broadcast once and does not know whether it arrived. A frame
+	    addressed to one station is acknowledged and retried. With this on, each
+	    packet goes out as the broadcast and also as a unicast copy to every
+	    neighbour heard in the last 15 minutes (up to 8). Receivers drop the
+	    second copy. Costs airtime in proportion to the number of neighbours.
+
 config RNS_ANNOUNCE_INTERVAL_S
 	int "Seconds between announces"
 	default 300
