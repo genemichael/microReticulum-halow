@@ -87,7 +87,16 @@ static void mesh_net_task(void *arg)
     esp_netif_set_mac(netif, g_mesh_mac);
 
     char ipbuf[20];
-    snprintf(ipbuf, sizeof(ipbuf), MESH_IPV4_PREFIX "%u", 100u + (g_mesh_mac[5] & 0x3fu));
+    /*
+     * Host octet. The original used only the last MAC byte, and two boards from one
+     * batch can share it (seen on two boards, which then took the same address).
+     * XOR the last three bytes instead, or use the fixed value from configuration.
+     */
+    unsigned host_octet = CONFIG_EXAMPLE_MESH_HOST_OCTET;
+    if (host_octet == 0) {
+        host_octet = 100u + ((g_mesh_mac[3] ^ g_mesh_mac[4] ^ g_mesh_mac[5]) & 0x3fu);
+    }
+    snprintf(ipbuf, sizeof(ipbuf), MESH_IPV4_PREFIX "%u", host_octet);
 
     esp_netif_ip_info_t ip = { 0 };
     ip.ip.addr = esp_ip4addr_aton(ipbuf);
@@ -96,7 +105,7 @@ static void mesh_net_task(void *arg)
     ESP_ERROR_CHECK(esp_netif_set_ip_info(netif, &ip));
 
     ESP_LOGI(TAG, "static IP %s/24 (netif up=%d)", ipbuf, (int)esp_netif_is_netif_up(netif));
-    ESP_LOGI(TAG, "ping any other node on this mesh at " MESH_IPV4_PREFIX "<100 + (mac[5] & 0x3f)>");
+    ESP_LOGI(TAG, "ping any other node on this mesh at " MESH_IPV4_PREFIX "<100 + ((mac[3]^mac[4]^mac[5]) & 0x3f)>");
 
     vTaskDelete(NULL);
 }

@@ -17,7 +17,7 @@ idf_component_register(
     REQUIRES lwip nvs_flash esp_timer pthread newlib esp_hw_support)
 # No file storage in this build: the app registers microStore's do-nothing filesystem.
 target_compile_definitions(${COMPONENT_LIB} PUBLIC
-    USTORE_USE_NOOPFS MSGPACK_USE_BOOST=OFF DEBUGLOG_DEFAULT_LOG_LEVEL_ERROR)
+    USTORE_USE_NOOPFS MSGPACK_USE_BOOST=OFF DEBUGLOG_DEFAULT_LOG_LEVEL_ERROR RNS_LOG_LEVEL=RNS_LOG_LEVEL_TRACE)
 # ESP-IDF turns these warnings into errors; the library trips two of them.
 target_compile_options(${COMPONENT_LIB} PUBLIC -Wno-missing-field-initializers -Wno-format -Wno-unused-parameter
     -Wno-error=all -Wno-error=reorder -Wno-error=parentheses)

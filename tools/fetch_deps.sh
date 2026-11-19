@@ -17,3 +17,13 @@ get MsgPack        https://github.com/hideakitai/MsgPack.git       v0.4.2
 get ArxContainer   https://github.com/hideakitai/ArxContainer.git  v0.7.0
 get ArxTypeTraits  https://github.com/hideakitai/ArxTypeTraits.git v0.3.2
 get DebugLog       https://github.com/hideakitai/DebugLog.git      v0.8.4
+
+# Local fix for microReticulum 0.5.0: Transport::outbound()/inbound() waited for jobs() to finish
+# even when called from inside jobs() on the same thread, which hangs the node as soon as a
+# resource transfer needs a retry or a cancel. See patches/microReticulum-jobs-self-wait.patch.
+if git -C deps/microReticulum apply --check ../../patches/microReticulum-jobs-self-wait.patch 2>/dev/null; then
+	git -C deps/microReticulum apply ../../patches/microReticulum-jobs-self-wait.patch
+	echo "applied patches/microReticulum-jobs-self-wait.patch"
+else
+	echo "patches/microReticulum-jobs-self-wait.patch already applied (or does not apply; check by hand)"
+fi

@@ -12,12 +12,20 @@ if [ -z "${RC_BCF_MBIN:-}" ] || [ ! -f "$RC_BCF_MBIN" ]; then
 fi
 export RC_BCF_MBIN
 DEFS="$PWD/boards/$BOARD/sdkconfig.defaults;$PWD/examples/mesh/sdkconfig.defaults"
-if [ -f "boards/$BOARD/sdkconfig.local" ]; then
-	DEFS="$DEFS;$PWD/boards/$BOARD/sdkconfig.local"
-	echo "using boards/$BOARD/sdkconfig.local"
+# RNS_LOCAL_CONFIG names a different local settings file (for a second board with its own values).
+LOCAL="${RNS_LOCAL_CONFIG:-$PWD/boards/$BOARD/sdkconfig.local}"
+if [ -f "$LOCAL" ]; then
+	DEFS="$DEFS;$LOCAL"
+	echo "using $LOCAL"
 else
 	echo "no boards/$BOARD/sdkconfig.local: building with PLACEHOLDER network values"
 fi
+if [ -f "boards/$BOARD/page.local.mu" ]; then
+	export RNS_PAGE_FILE="$PWD/boards/$BOARD/page.local.mu"
+	echo "using boards/$BOARD/page.local.mu"
+fi
+# The defaults files are the source of truth: drop the generated sdkconfig so edits to them always take effect.
+rm -f "build/mesh/$BOARD/sdkconfig"
 make build APP=mesh BOARD="$BOARD" IDF_PATH="$IDF_PATH" IDF_TOOLS_PATH="$IDF_TOOLS_PATH" SDKCONFIG_DEFAULTS="$DEFS" > build.log 2>&1
 RC=$?
 echo "exit=$RC" | tee -a build.log

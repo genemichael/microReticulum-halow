@@ -1,10 +1,14 @@
-// microReticulum transport node beside the HaLow mesh example, with one Reticulum TCP client
-// interface to a Reticulum TCP server reachable over the mesh. No filesystem: the node has a new identity at each restart.
+// microReticulum transport node beside the HaLow mesh example. Interfaces, each optional:
+// a Reticulum TCP client to a server reachable over the mesh, and a UDP broadcast interface
+// that reaches every node on the mesh subnet with no server. No filesystem: the node has a new identity at each restart.
 #include "TcpClientInterface.h"
+#include "UdpInterface.h"
 #include <microStore/FileSystem.h>
 #include <microStore/Adapters/NoopFileSystem.h>
 #include <microReticulum.h>
 #include <RNG.h>
+#include <MsgPack.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_netif.h"
@@ -21,8 +25,30 @@
 
 static RNS::Reticulum reticulum({RNS::Type::NONE});
 static RNS::Interface tcp_interface(RNS::Type::NONE);
+static RNS::Interface tcp_interface2(RNS::Type::NONE);
+static RNS::Interface udp_interface(RNS::Type::NONE);
 static RNS::Identity identity({RNS::Type::NONE});
 static RNS::Destination destination({RNS::Type::NONE});
+
+// One page, served at /page/index.mu, as in microReticulum examples/nomadnet.
+// The text is a file built into the image: page.default.mu, or the file named by the
+// RNS_PAGE_FILE environment variable at build time (build.sh uses boards/<board>/page.local.mu
+// when it exists, which is git-ignored so network details stay out of git).
+extern const char rns_page_start[] asm("_binary_rns_page_mu_start");
+static const char* INDEX_PAGE = rns_page_start;
+
+// The return value must already be msgpack-encoded (see the library example).
+static RNS::Bytes serve_index(const RNS::Bytes& path, const RNS::Bytes& data, const RNS::Bytes& request_id,
+		const RNS::Bytes& link_id, const RNS::Identity& remote_identity, double requested_at) {
+	printf("RNS: page %s requested on link %s\n", path.toString().c_str(), link_id.toHex().c_str());
+	MsgPack::Packer packer;
+	packer.packBinary(reinterpret_cast<const uint8_t*>(INDEX_PAGE), strlen(INDEX_PAGE));
+	return RNS::Bytes(packer.data(), packer.size());
+}
+
+static void link_established(RNS::Link& link) {
+	printf("RNS: link established %s\n", link.hash().toHex().c_str());
+}
 
 static bool mesh_has_address() {
 	esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
@@ -38,20 +64,48 @@ static void rns_task(void*) {
 	printf("RNS: mesh interface up, starting Reticulum\n");
 
 	TcpClientInterface* tcp = nullptr;
+	TcpClientInterface* tcp2 = nullptr;   // optional second server, see CONFIG_RNS_TCP_HOST2
+	UdpInterface* udp = nullptr;          // optional broadcast interface, see CONFIG_RNS_UDP
 	try {
-		RNS::loglevel(RNS::LOG_INFO);
+		RNS::loglevel((RNS::LogLevel)CONFIG_RNS_LOG_LEVEL);
 
 		// The library refuses to start with no filesystem registered. Register its own
 		// do-nothing adapter: nothing is stored.
 		microStore::FileSystem filesystem{microStore::Adapters::NoopFileSystem()};
 		RNS::Utilities::OS::register_filesystem(filesystem);
 
-		tcp = new TcpClientInterface(RNS_PI_HOST, RNS_PI_PORT);
-		tcp_interface = tcp;
-		tcp_interface.mode(RNS::Type::Interface::MODE_GATEWAY);
-		RNS::Transport::register_interface(tcp_interface);
+		// An empty CONFIG_RNS_TCP_HOST means no TCP link at all.
+		if (strlen(RNS_PI_HOST) > 0) {
+			tcp = new TcpClientInterface(RNS_PI_HOST, RNS_PI_PORT, "TcpClient1");
+			tcp_interface = tcp;
+			tcp_interface.mode(RNS::Type::Interface::MODE_GATEWAY);
+			RNS::Transport::register_interface(tcp_interface);
+		}
+#ifdef CONFIG_RNS_UDP
+		udp = new UdpInterface("WIFI_STA_DEF", CONFIG_RNS_UDP_PORT, "UdpBroadcast");
+		udp_interface = udp;
+		udp_interface.mode(RNS::Type::Interface::MODE_GATEWAY);
+		RNS::Transport::register_interface(udp_interface);
+#endif
+		if (tcp == nullptr && udp == nullptr) {
+			printf("RNS: setup failed: no interface configured (set a TCP host or turn UDP on)\n");
+			vTaskDelete(NULL);
+			return;
+		}
+		if (strlen(CONFIG_RNS_TCP_HOST2) > 0) {
+			tcp2 = new TcpClientInterface(CONFIG_RNS_TCP_HOST2, CONFIG_RNS_TCP_PORT2, "TcpClient2");
+			tcp_interface2 = tcp2;
+			tcp_interface2.mode(RNS::Type::Interface::MODE_GATEWAY);
+			RNS::Transport::register_interface(tcp_interface2);
+		}
 
 		reticulum = RNS::Reticulum();   // calls RNG.begin()
+
+		// The library only limits these tables when the app sets the limits. Left unset, the
+		// path table has no limit and memory grows with every new destination heard.
+		RNS::Transport::path_table_maxsize(CONFIG_RNS_PATH_TABLE_MAX);
+		RNS::Identity::known_destinations_maxsize(CONFIG_RNS_PATH_TABLE_MAX);
+		RNS::Transport::hashlist_maxsize(CONFIG_RNS_HASHLIST_MAX);
 
 		// Without the Arduino layer the Crypto library finds no hardware random source
 		// (RNG.cpp selects it only when ESP32 is defined). Feed the chip's hardware
@@ -60,14 +114,27 @@ static void rns_task(void*) {
 		esp_fill_random(seed, sizeof(seed));
 		RNG.stir(seed, sizeof(seed), sizeof(seed) * 8);
 
+#ifdef CONFIG_RNS_TRANSPORT
 		reticulum.transport_enabled(true);
+#else
+		reticulum.transport_enabled(false);
+#endif
 		reticulum.start();
-		tcp_interface.start();
+		if (tcp) tcp_interface.start();
+		if (tcp2) tcp_interface2.start();
+		if (udp) udp_interface.start();
+		printf("RNS: interfaces tcp=%s udp=%s\n", tcp ? RNS_PI_HOST : "off", udp ? "on" : "off");
+#ifdef CONFIG_RNS_TRANSPORT
+		printf("RNS: transport ENABLED\n");
+#else
+		printf("RNS: transport disabled (endpoint)\n");
+#endif
 
 		identity = RNS::Identity();
-		destination = RNS::Destination(identity, RNS::Type::Destination::IN, RNS::Type::Destination::SINGLE, "rc32", "bench");
-		destination.set_proof_strategy(RNS::Type::Destination::PROVE_ALL);
-		printf("RNS: destination rc32.bench hash %s\n", destination.hash().toHex().c_str());
+		destination = RNS::Destination(identity, RNS::Type::Destination::IN, RNS::Type::Destination::SINGLE, "nomadnetwork", "node");
+		destination.set_link_established_callback(link_established);
+		destination.register_request_handler(RNS::Bytes("/page/index.mu"), serve_index, RNS::Type::Destination::ALLOW_ALL);
+		printf("RNS: NomadNet node \"%s\" destination hash %s\n", CONFIG_RNS_NODE_NAME, destination.hash().toHex().c_str());
 	}
 	catch (const std::exception& e) {
 		printf("RNS: setup failed: %s\n", e.what());
@@ -87,10 +154,12 @@ static void rns_task(void*) {
 			RNG.stir((const uint8_t*)&r, sizeof(r), 0);
 
 			uint64_t now = RNS::Utilities::OS::ltime();
-			bool connected = tcp->connected();
+			bool tcp_up = tcp && tcp->connected();
+			// Something to announce on: the TCP link, or the UDP socket once it is open.
+			bool connected = tcp_up || (udp && udp->online());
 			bool due = connected && (!was_connected || now - last_announce_ms >= RNS_ANNOUNCE_EVERY_S * 1000ULL);
 			if (due) {
-				destination.announce(RNS::bytesFromString("RC32-68"));
+				destination.announce(RNS::Bytes(CONFIG_RNS_NODE_NAME));
 				last_announce_ms = now;
 				printf("RNS: announce sent, destination %s\n", destination.hash().toHex().c_str());
 			}
@@ -98,8 +167,10 @@ static void rns_task(void*) {
 
 			if (now - last_status_ms >= RNS_STATUS_EVERY_S * 1000ULL) {
 				last_status_ms = now;
-				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u heap_free=%u heap_min=%u\n",
-					(int)connected, (unsigned)tcp->tx_frames(), (unsigned)tcp->rx_frames(),
+				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u heap_free=%u heap_min=%u\n",
+					(int)tcp_up, (unsigned)(tcp ? tcp->tx_frames() : 0), (unsigned)(tcp ? tcp->rx_frames() : 0),
+					(int)(tcp2 ? tcp2->connected() : 0), (unsigned)(tcp2 ? tcp2->tx_frames() : 0), (unsigned)(tcp2 ? tcp2->rx_frames() : 0),
+					(int)(udp ? udp->online() : 0), (unsigned)(udp ? udp->tx_frames() : 0), (unsigned)(udp ? udp->rx_frames() : 0), (unsigned)(udp ? udp->tx_errors() : 0),
 					(unsigned)heap_caps_get_free_size(MALLOC_CAP_DEFAULT),
 					(unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT));
 			}

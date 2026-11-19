@@ -3,18 +3,75 @@
 menu "Reticulum configuration"
 
 config RNS_TCP_HOST
-	string "Reticulum TCP server address (dotted IPv4)"
+	string "Reticulum TCP server address (dotted IPv4, empty for none)"
 	default "192.0.2.10"
 	help
 	    Address of a Reticulum TCPServerInterface reachable over the mesh.
+	    Leave empty to run with no TCP link (then turn RNS_UDP on).
 
 config RNS_TCP_PORT
 	int "Reticulum TCP server port"
 	default 4242
 
+config RNS_TCP_HOST2
+	string "Optional second Reticulum TCP server address (empty for none)"
+	default ""
+	help
+	    With transport on, the node routes Reticulum traffic between the two servers.
+
+config RNS_TCP_PORT2
+	int "Second Reticulum TCP server port"
+	default 4242
+
+config RNS_UDP
+	bool "UDP broadcast interface on the mesh subnet"
+	default n
+	help
+	    One Reticulum packet per UDP datagram, sent to the mesh subnet's broadcast
+	    address. Every node on the subnet listening on the same port hears it, so
+	    nodes reach each other with no server. Same scheme as Python Reticulum's
+	    UDPInterface and the UDP interface in microReticulum_Firmware.
+
+config RNS_UDP_PORT
+	int "UDP broadcast port"
+	default 4242
+	depends on RNS_UDP
+
 config RNS_ANNOUNCE_INTERVAL_S
 	int "Seconds between announces"
-	default 60
+	default 300
+
+config RNS_NODE_NAME
+	string "NomadNet node name shown in apps"
+	default "RC32-68"
+
+config RNS_PATH_TABLE_MAX
+	int "Most destinations to keep a path for"
+	default 500
+	range 10 5000
+	help
+	    The node keeps one path and one stored identity for each destination it hears
+	    announced, about 1 KB each. Without a limit this grows for as long as new
+	    destinations keep appearing. The oldest are dropped when the limit is reached.
+
+config RNS_HASHLIST_MAX
+	int "Recent packet hashes to remember (duplicate filter)"
+	default 1000
+	range 10 10000
+
+config RNS_LOG_LEVEL
+	int "Reticulum log level (5 = info, 7 = debug, 8 = trace)"
+	default 5
+	range 0 9
+
+config RNS_TRANSPORT
+	bool "Run as a Reticulum transport node"
+	default n
+	help
+	    Off: the node is an endpoint. It announces itself and serves its page, and keeps
+	    no path table for the rest of the network. On: it also routes for others. On a
+	    link to a server that carries a large network this fills memory with paths and
+	    sends every announce it hears back up the same link.
 
 endmenu
 
@@ -49,6 +106,15 @@ config EXAMPLE_MESH_IPV4_PREFIX
 	    Each node pins a static address in this /24. The host octet is derived
 	    from the node's own mesh MAC, so one binary runs on every board without
 	    per-node configuration. There is no DHCP server on a plain mesh.
+
+config EXAMPLE_MESH_HOST_OCTET
+	int "Host part of the mesh address (0 = derive from the MAC)"
+	default 0
+	range 0 254
+	help
+	    0 derives the last octet from the node's mesh MAC: 100 + (XOR of the last
+	    three MAC bytes, low 6 bits). That gives only 64 values, so two boards can
+	    still collide; set a fixed value here when they do.
 
 config EXAMPLE_MESH_AMPDU
 	bool "Enable A-MPDU aggregation"
