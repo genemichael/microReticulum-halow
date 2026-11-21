@@ -1,6 +1,27 @@
-# Copy to sdkconfig.local (git-ignored) and put your own values here.
-CONFIG_EXAMPLE_MESH_ID="your-mesh-name"
+# Copy to sdkconfig.local (git-ignored) and put your own values here. See docs/SETUP.md.
+
+# Radio: every HaLow device on your network must use the same three values.
+CONFIG_HALOW_COUNTRY_CODE="US"
 CONFIG_EXAMPLE_MESH_S1G_CHANNEL=43
+CONFIG_EXAMPLE_MESH_ID="your-mesh-name"
+
+# Network: a /24 that your other devices are on. Host octet 0 = pick one from the MAC.
 CONFIG_EXAMPLE_MESH_IPV4_PREFIX="10.9.9."
-CONFIG_RNS_TCP_HOST="10.9.9.10"
-CONFIG_RNS_TCP_PORT=4242
+CONFIG_EXAMPLE_MESH_HOST_OCTET=0
+
+# Reticulum transport node on UDP, no TCP server.
+CONFIG_RNS_TRANSPORT=y
+CONFIG_RNS_UDP=y
+CONFIG_RNS_UDP_PORT=4242
+CONFIG_RNS_UDP_UNICAST=y
+CONFIG_RNS_TCP_HOST=""
+CONFIG_RNS_NODE_NAME="My HaLow node"
+CONFIG_RNS_ANNOUNCE_INTERVAL_S=300
+CONFIG_RNS_PATH_TABLE_MAX=500
+
+# Optional: also link to a Reticulum TCP server reachable over the mesh.
+# CONFIG_RNS_TCP_HOST="10.9.9.10"
+# CONFIG_RNS_TCP_PORT=4242
+
+# Optional: turn off the mesh's own forwarding on this board (UDP-only nodes).
+# CONFIG_EXAMPLE_MESH_LEAF=y
