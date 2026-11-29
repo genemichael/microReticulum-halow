@@ -3,6 +3,7 @@
 // that reaches every node on the mesh subnet with no server. No filesystem: the node has a new identity at each restart.
 #include "TcpClientInterface.h"
 #include "UdpInterface.h"
+#include "TcpServerInterface.h"
 #include <microStore/FileSystem.h>
 #include <microStore/Adapters/NoopFileSystem.h>
 #include <microReticulum.h>
@@ -27,6 +28,12 @@ static RNS::Reticulum reticulum({RNS::Type::NONE});
 static RNS::Interface tcp_interface(RNS::Type::NONE);
 static RNS::Interface tcp_interface2(RNS::Type::NONE);
 static RNS::Interface udp_interface(RNS::Type::NONE);
+#ifdef CONFIG_RNS_AP
+static RNS::Interface server_interfaces[TcpServer::MAX_SLOTS] = {
+	RNS::Interface(RNS::Type::NONE), RNS::Interface(RNS::Type::NONE),
+	RNS::Interface(RNS::Type::NONE), RNS::Interface(RNS::Type::NONE) };
+static const char* const server_slot_names[TcpServer::MAX_SLOTS] = { "TcpServerClient1", "TcpServerClient2", "TcpServerClient3", "TcpServerClient4" };
+#endif
 static RNS::Identity identity({RNS::Type::NONE});
 static RNS::Destination destination({RNS::Type::NONE});
 
@@ -66,6 +73,7 @@ static void rns_task(void*) {
 	TcpClientInterface* tcp = nullptr;
 	TcpClientInterface* tcp2 = nullptr;   // optional second server, see CONFIG_RNS_TCP_HOST2
 	UdpInterface* udp = nullptr;          // optional broadcast interface, see CONFIG_RNS_UDP
+	TcpServer* server = nullptr;          // optional TCP server on the 2.4 GHz access point, see CONFIG_RNS_AP
 	try {
 		RNS::loglevel((RNS::LogLevel)CONFIG_RNS_LOG_LEVEL);
 
@@ -104,6 +112,19 @@ static void rns_task(void*) {
 			RNS::Transport::register_interface(tcp_interface2);
 		}
 
+#ifdef CONFIG_RNS_AP
+		// One Reticulum interface per client slot, as Python's TCP server spawns one per client.
+		// Gateway mode: the node looks up paths it does not know on behalf of the phones.
+		server = new TcpServer("WIFI_AP_DEF", CONFIG_RNS_TCP_SERVER_PORT);
+		for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) {
+			TcpServerClient* slot = new TcpServerClient(server_slot_names[i]);
+			server->add_slot(slot);
+			server_interfaces[i] = slot;
+			server_interfaces[i].mode(RNS::Type::Interface::MODE_GATEWAY);
+			RNS::Transport::register_interface(server_interfaces[i]);
+		}
+#endif
+
 		reticulum = RNS::Reticulum();   // calls RNG.begin()
 
 		// The library only limits these tables when the app sets the limits. Left unset, the
@@ -128,6 +149,10 @@ static void rns_task(void*) {
 		if (tcp) tcp_interface.start();
 		if (tcp2) tcp_interface2.start();
 		if (udp) udp_interface.start();
+#ifdef CONFIG_RNS_AP
+		for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) server_interfaces[i].start();
+		printf("RNS: TCP server for phones on the 2.4 GHz access point, port %d\n", CONFIG_RNS_TCP_SERVER_PORT);
+#endif
 		printf("RNS: interfaces tcp=%s udp=%s\n", tcp ? RNS_PI_HOST : "off", udp ? "on" : "off");
 #ifdef CONFIG_RNS_TRANSPORT
 		printf("RNS: transport ENABLED\n");
@@ -153,6 +178,7 @@ static void rns_task(void*) {
 	while (true) {
 		try {
 			reticulum.loop();
+			if (server) server->poll();
 
 			// Keep stirring hardware randomness in while running.
 			uint32_t r = esp_random();
@@ -163,6 +189,8 @@ static void rns_task(void*) {
 			// Something to announce on: the TCP link, or the UDP socket once it is open.
 			bool connected = tcp_up || (udp && udp->online());
 			bool due = connected && (!was_connected || now - last_announce_ms >= RNS_ANNOUNCE_EVERY_S * 1000ULL);
+			// A phone that has just connected hears this node at once instead of waiting for the next interval.
+			if (server && server->take_new_client()) due = true;
 			if (due) {
 				destination.announce(RNS::Bytes(CONFIG_RNS_NODE_NAME));
 				last_announce_ms = now;
@@ -172,11 +200,12 @@ static void rns_task(void*) {
 
 			if (now - last_status_ms >= RNS_STATUS_EVERY_S * 1000ULL) {
 				last_status_ms = now;
-				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u udp_uni_tx=%u udp_dup_rx=%u udp_nbrs=%u heap_free=%u heap_min=%u\n",
+				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u udp_uni_tx=%u udp_dup_rx=%u udp_nbrs=%u srv_listening=%d srv_clients=%d srv_tx=%u srv_rx=%u heap_free=%u heap_min=%u\n",
 					(int)tcp_up, (unsigned)(tcp ? tcp->tx_frames() : 0), (unsigned)(tcp ? tcp->rx_frames() : 0),
 					(int)(tcp2 ? tcp2->connected() : 0), (unsigned)(tcp2 ? tcp2->tx_frames() : 0), (unsigned)(tcp2 ? tcp2->rx_frames() : 0),
 					(int)(udp ? udp->online() : 0), (unsigned)(udp ? udp->tx_frames() : 0), (unsigned)(udp ? udp->rx_frames() : 0), (unsigned)(udp ? udp->tx_errors() : 0),
 					(unsigned)(udp ? udp->unicast_tx() : 0), (unsigned)(udp ? udp->dup_rx() : 0), (unsigned)(udp ? udp->neighbours() : 0),
+					(int)(server ? server->listening() : 0), (int)(server ? server->clients() : 0), (unsigned)(server ? server->tx_frames() : 0), (unsigned)(server ? server->rx_frames() : 0),
 					(unsigned)heap_caps_get_free_size(MALLOC_CAP_DEFAULT),
 					(unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT));
 			}

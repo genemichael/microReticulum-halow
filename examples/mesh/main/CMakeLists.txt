@@ -19,7 +19,7 @@ endif()
 configure_file("${RNS_PAGE_SRC}" "${CMAKE_BINARY_DIR}/rns_page.mu" COPYONLY)
 
 idf_component_register(
-    SRCS "app_main.c" "rns_task.cpp" "TcpClientInterface.cpp" "UdpInterface.cpp"
+    SRCS "app_main.c" "rns_task.cpp" "TcpClientInterface.cpp" "UdpInterface.cpp" "TcpServerInterface.cpp" "softap.c"
     INCLUDE_DIRS "."
     REQUIRES urns halow nvs_flash esp_wifi esp_netif esp_event lwip
     EMBED_TXTFILES "${CMAKE_BINARY_DIR}/rns_page.mu"

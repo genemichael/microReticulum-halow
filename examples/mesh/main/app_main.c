@@ -142,6 +142,8 @@ void app_main(void)
     gpio_set_level(3, 1);
     vTaskDelay(pdMS_TO_TICKS(100));
 
+    extern void rns_ap_start(void); rns_ap_start();   /* 2.4 GHz access point, if configured */
+
     mmhalow_init(NULL);
     mmhalow_print_version_info();
 

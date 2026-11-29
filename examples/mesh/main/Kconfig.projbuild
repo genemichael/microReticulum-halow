@@ -48,6 +48,49 @@ config RNS_UDP_UNICAST
 	    neighbour heard in the last 15 minutes (up to 8). Receivers drop the
 	    second copy. Costs airtime in proportion to the number of neighbours.
 
+config RNS_AP
+	bool "2.4 GHz access point with a Reticulum TCP server for phones"
+	default n
+	help
+	    The board offers a 2.4 GHz WiFi name on the ESP32's own radio. A phone joins it
+	    and connects Sideband, Columba or NomadNet to the board as a TCP client
+	    (address 192.168.4.1). The board carries the phone's Reticulum traffic onto the
+	    HaLow mesh. Turn RNS_TRANSPORT on with this, or the phone reaches only this board.
+	    The server listens on the access point only, not on the HaLow side.
+
+config RNS_AP_SSID
+	string "2.4 GHz access point name"
+	default "rns-halow-node"
+	depends on RNS_AP
+
+config RNS_AP_PASSWORD
+	string "2.4 GHz access point password (8 to 63 characters, empty for open)"
+	default ""
+	depends on RNS_AP
+
+config RNS_AP_CHANNEL
+	int "2.4 GHz channel"
+	default 6
+	range 1 11
+	depends on RNS_AP
+
+config RNS_AP_MAX_CLIENTS
+	int "Most phones joined to the access point at once"
+	default 4
+	range 1 8
+	depends on RNS_AP
+
+config RNS_TCP_SERVER_PORT
+	int "Reticulum TCP server port on the access point"
+	default 4242
+	depends on RNS_AP
+
+config RNS_TCP_SERVER_CLIENTS
+	int "Most Reticulum TCP clients at once"
+	default 4
+	range 1 4
+	depends on RNS_AP
+
 config RNS_ANNOUNCE_INTERVAL_S
 	int "Seconds between announces"
 	default 300
