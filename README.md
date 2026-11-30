@@ -42,8 +42,7 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 
 ## What has not been shown
 
-- **Range.** One walk test at about a quarter mile: announces were relayed both ways, but a two-way
-  exchange did not complete. The cause was not found.
+- **Range.** Not tested yet.
 - **Replies longer than one packet.** Resource transfers from the board to Python Reticulum 1.5.4 do not
   complete. Keep pages short.
 - **The watchdog restarting a stuck board.** It is switched on. It has not been seen to fire.

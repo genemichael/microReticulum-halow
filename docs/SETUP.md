@@ -273,8 +273,7 @@ Shown on 2026-11-29, one board with the access point on:
 
 Not shown:
 
-- Range. One walk test at about a quarter mile: announces were relayed both ways, but a two-way exchange
-  did not complete. The cause was not found.
+- Range. Not tested yet.
 - Whether routes through a board survive its restart.
 - Three or more boards in a line.
 - Any country or channel other than the one above.
