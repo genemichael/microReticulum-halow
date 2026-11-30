@@ -166,6 +166,11 @@ static void umac_datapath_process_s1g_beacon(struct umac_data *umacd, struct mmp
             {
                 (void)mmpkt_remove_from_start(rxbufview, DOT11_ANO_LEN);
             }
+            /* local change: keep the beacon's signal level for the app heartbeat. */
+            if (rx_metadata != NULL)
+            {
+                umac_mesh_note_peer_signal(s1g_header->source_addr, rx_metadata->rssi, rx_metadata->noise_dbm);
+            }
             umac_mesh_handle_peer_beacon(s1g_header->source_addr,
                                          mmpkt_get_data_start(rxbufview),
                                          mmpkt_get_data_length(rxbufview));

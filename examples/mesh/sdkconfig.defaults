@@ -13,3 +13,14 @@ CONFIG_FREERTOS_HZ=1000
 # q2-combined: microReticulum needs C++ exceptions and RTTI.
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
 CONFIG_COMPILER_CXX_RTTI=y
+
+# Restart the board when a watched task stops coming round. The Reticulum task registers
+# itself (rns_task.cpp); the idle tasks are watched by default. 30 s leaves room for a slow
+# pass of the Reticulum loop; the default of 5 s only printed a warning.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+
+# Processor clock scaling: 160 MHz while any task runs, 80 MHz while all are waiting
+# (set up in app_main.c, no sleep modes). To turn off for a board, put CONFIG_PM_ENABLE=n in
+# its local settings file.
+CONFIG_PM_ENABLE=y

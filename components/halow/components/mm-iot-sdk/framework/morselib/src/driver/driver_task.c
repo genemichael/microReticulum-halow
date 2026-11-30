@@ -132,7 +132,8 @@ exit:
         mmosal_semb_give(driverd->driver_task.pending_semb);
         DRV_TASK_TRACE("schd %u", evt);
     }
-    MMLOG_INF("Scheduled evt %u at timeout %u\n", evt, timeout_at_ms);
+    /* local change: was MMLOG_INF. Printed for every scheduled driver event, about 700 lines a minute. */
+    MMLOG_DBG("Scheduled evt %u at timeout %u\n", evt, timeout_at_ms);
 }
 
 void driver_task_main(void *arg)

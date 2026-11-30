@@ -48,6 +48,18 @@ config RNS_UDP_UNICAST
 	    neighbour heard in the last 15 minutes (up to 8). Receivers drop the
 	    second copy. Costs airtime in proportion to the number of neighbours.
 
+config RNS_STORE_IDENTITY
+	bool "Keep the node's identities across restarts (private keys stored in flash)"
+	default y
+	help
+	    Stores the transport identity and the NomadNet node identity in the board's flash,
+	    so the node keeps the same Reticulum addresses after a restart and routes through it
+	    keep working. Only the two identities are stored, no path tables.
+	    The private keys sit in flash as they are, not encrypted. Anyone who can plug into
+	    the board's USB port can read them and then pose as this node. Turn this off for a
+	    new identity at every start. To wipe stored identities, erase the "nvs" partition
+	    (offset 0x9000, size 0x6000).
+
 config RNS_AP
 	bool "2.4 GHz access point with a Reticulum TCP server for phones"
 	default n

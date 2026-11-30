@@ -32,6 +32,11 @@
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "nvs_flash.h"
+#include "nvs.h"
+#include "sdkconfig.h"
+#ifdef CONFIG_PM_ENABLE
+#include "esp_pm.h"
+#endif
 
 #include "mmhalow.h"
 #include "mmwlan.h"
@@ -110,6 +115,85 @@ static void mesh_net_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* Why the board last restarted, in plain words. */
+static const char *reset_reason_name(esp_reset_reason_t r)
+{
+    switch (r)
+    {
+    case ESP_RST_POWERON:   return "power-on";
+    case ESP_RST_EXT:       return "reset-pin";
+    case ESP_RST_SW:        return "software-restart";
+    case ESP_RST_PANIC:     return "crash";
+    case ESP_RST_INT_WDT:   return "interrupt-watchdog";
+    case ESP_RST_TASK_WDT:  return "task-watchdog";
+    case ESP_RST_WDT:       return "other-watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep-sleep-wake";
+    case ESP_RST_BROWNOUT:  return "low-voltage";
+    case ESP_RST_SDIO:      return "sdio";
+    case ESP_RST_USB:       return "usb";
+    case ESP_RST_JTAG:      return "jtag";
+    default:                return "unknown";
+    }
+}
+
+/* Restart on purpose, leaving a note in flash saying why. The note is read and cleared at the next start. */
+void node_restart(const char *why)
+{
+    nvs_handle_t h;
+    if (nvs_open("rns", NVS_READWRITE, &h) == ESP_OK)
+    {
+        if (nvs_set_str(h, "why", why) == ESP_OK)
+        {
+            (void)nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    ESP_LOGE(TAG, "restarting on purpose: %s", why);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
+}
+
+/* The note left by node_restart(), if any. Cleared once read. */
+static char g_restart_note[40] = "";
+static void read_restart_note(void)
+{
+    nvs_handle_t h;
+    size_t len = sizeof(g_restart_note);
+    if (nvs_open("rns", NVS_READWRITE, &h) != ESP_OK)
+    {
+        return;
+    }
+    if (nvs_get_str(h, "why", g_restart_note, &len) == ESP_OK)
+    {
+        (void)nvs_erase_key(h, "why");
+        (void)nvs_commit(h);
+    }
+    else
+    {
+        g_restart_note[0] = 0;
+    }
+    nvs_close(h);
+}
+
+/* Count of starts, kept in flash (NVS namespace "rns", key "boots"). One small write per start. */
+static uint32_t count_this_boot(void)
+{
+    nvs_handle_t h;
+    uint32_t boots = 0;
+    if (nvs_open("rns", NVS_READWRITE, &h) != ESP_OK)
+    {
+        return 0;
+    }
+    (void)nvs_get_u32(h, "boots", &boots);
+    boots++;
+    if (nvs_set_u32(h, "boots", boots) == ESP_OK)
+    {
+        (void)nvs_commit(h);
+    }
+    nvs_close(h);
+    return boots;
+}
+
 /* local change: debug log level references mm_hexdump, which the ESP build does not provide. */
 void mm_hexdump(char level, const char *function, unsigned line_number, const char *title,
                 const uint8_t *buf, size_t len)
@@ -121,7 +205,36 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "=== 802.11s secured mesh point ===");
 
-    ESP_ERROR_CHECK(nvs_flash_init());
+    /* If the settings area in flash is full or from another layout, clear it and start again
+     * rather than stopping at every start. This also clears a stored identity. */
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND)
+    {
+        ESP_LOGW(TAG, "settings area unusable (%s): erasing it, stored identity is lost", esp_err_to_name(nvs_err));
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nvs_err);
+
+    /* Why this start happened. Also repeated in every heartbeat line, because nobody is
+     * watching the console at the moment an outdoor board restarts. */
+    const esp_reset_reason_t reset_reason = esp_reset_reason();
+    const uint32_t boots = count_this_boot();
+    read_restart_note();
+    ESP_LOGW(TAG, "start number %" PRIu32 ", reason for this restart: %s (code %d)%s%s",
+             boots, reset_reason_name(reset_reason), (int)reset_reason,
+             g_restart_note[0] ? ", note: " : "", g_restart_note);
+
+#ifdef CONFIG_PM_ENABLE
+    /* Processor clock drops from 160 to 80 MHz whenever every task is waiting, and returns to
+     * 160 MHz on the next interrupt. No sleep modes. 80 MHz keeps the peripheral clock
+     * unchanged, so SPI to the radio and the timers run as before. */
+    esp_pm_config_t pm = { .max_freq_mhz = 160, .min_freq_mhz = 80, .light_sleep_enable = false };
+    esp_err_t pm_err = esp_pm_configure(&pm);
+    ESP_LOGI(TAG, "processor clock scaling 160/80 MHz when idle: %s", pm_err == ESP_OK ? "on" : esp_err_to_name(pm_err));
+#else
+    ESP_LOGI(TAG, "processor clock scaling: off (fixed %d MHz)", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
+#endif
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(esp_netif_init());
 
@@ -197,8 +310,9 @@ void app_main(void)
     enum mmwlan_status status = mmwlan_mesh_start(&args);
     if (status != MMWLAN_SUCCESS)
     {
-        ESP_LOGE(TAG, "mmwlan_mesh_start failed, status=%d", (int)status);
-        return;
+        ESP_LOGE(TAG, "mmwlan_mesh_start failed, status=%d. Restarting in 10 s.", (int)status);
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        node_restart("mesh-start-failed");
     }
     ESP_LOGI(TAG, "mesh interface up, beaconing on channel %d", MESH_S1G_CHAN);
     ESP_LOGI(TAG, "firmware advertises A-MPDU: %d", mmwlan_ampdu_capability_advertised());
@@ -217,16 +331,33 @@ void app_main(void)
             continue;
         }
 
-        uint8_t peers[UMAC_MESH_MAX_PEERS][6] = { { 0 } };
-        uint8_t n_peers = mmwlan_mesh_peer_count(peers);
+        /* Every station this node holds a peer entry for, established or not, with the signal
+         * level of its last beacon as the radio chip reported it. */
+        static struct mmwlan_mesh_peer_signal sig[UMAC_MESH_MAX_PEERS];
+        uint8_t n_sig = mmwlan_mesh_peer_signals(sig, UMAC_MESH_MAX_PEERS);
+        uint8_t n_peers = mmwlan_mesh_peer_count(NULL);
 
-        ESP_LOGI(TAG, "uptime=%" PRIu32 "s established_peers=%u gates_known=%u heap=%" PRIu32,
+        ESP_LOGI(TAG, "uptime=%" PRIu32 "s established_peers=%u gates_known=%u heap=%" PRIu32
+                      " boots=%" PRIu32 " last_restart=%s%s%s",
                  uptime_s, (unsigned)n_peers, (unsigned)mmwlan_mesh_gate_count(),
-                 esp_get_free_heap_size());
+                 esp_get_free_heap_size(), boots, reset_reason_name(reset_reason),
+                 g_restart_note[0] ? "/" : "", g_restart_note);
 
-        for (uint8_t i = 0; i < n_peers; i++)
+        static const char *const link_names[] = { "listen", "open-sent", "open-received",
+                                                  "confirm-received", "established", "holding" };
+        for (uint8_t i = 0; i < n_sig; i++)
         {
-            ESP_LOGI(TAG, "  peer[%u] " MACSTR, i, MAC2STR(peers[i]));
+            const char *st = sig[i].link_state < 6 ? link_names[sig[i].link_state] : "?";
+            if (sig[i].has_signal)
+            {
+                ESP_LOGI(TAG, "  peer[%u] " MACSTR " link=%s rssi=%d dBm noise=%d dBm snr=%d dB beacon_age=%" PRIu32 " ms",
+                         i, MAC2STR(sig[i].mac), st, (int)sig[i].rssi_dbm, (int)sig[i].noise_dbm,
+                         (int)sig[i].rssi_dbm - (int)sig[i].noise_dbm, sig[i].age_ms);
+            }
+            else
+            {
+                ESP_LOGI(TAG, "  peer[%u] " MACSTR " link=%s rssi=none-yet", i, MAC2STR(sig[i].mac), st);
+            }
         }
     }
 }

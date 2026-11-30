@@ -471,6 +471,11 @@ struct mesh_peer
     uint8_t retries; /* Open retransmits (or holding ticks while HOLDING) */
     uint32_t last_rx_ms; /* last frame heard from this peer (mac80211 sta last_rx) */
     int16_t last_rssi_dbm; /* RSSI of this peer's last HWMP frame (P6c airtime metric); MESH_RSSI_NONE until sampled */
+    /* local change: signal of this peer's last BEACON, for the app heartbeat only. Kept apart from
+     * last_rssi_dbm so the path metric is unchanged. */
+    int16_t bcn_rssi_dbm;  /* MESH_RSSI_NONE until a beacon is heard */
+    int8_t bcn_noise_dbm;  /* background noise the chip reported with that beacon */
+    uint32_t bcn_ms;       /* when that beacon arrived */
     struct umac_sta_data *stad; /* per-peer host stad: pairwise+group-RX keychain, seq/replay */
     /* AMPE key material (P2). my_nonce is generated once per (re)alloc and carried in our Open/Confirm;
      * peer_nonce is learned from the peer's. At ESTAB the per-pair MTK + AEK are derived from them
@@ -616,6 +621,7 @@ static struct mesh_peer *mesh_peer_alloc(const uint8_t *mac)
             p->aid = (uint16_t)(i + 1);
             p->last_rx_ms = mmosal_get_time_ms();
             p->last_rssi_dbm = MESH_RSSI_NONE; /* P6c: no airtime sample until the first HWMP frame */
+            p->bcn_rssi_dbm = MESH_RSSI_NONE;
             /* A non-zero local link id, generated per peer (mac80211 mesh_plink_open). */
             do
             {
@@ -1436,6 +1442,46 @@ void umac_mesh_note_peer_rx(const uint8_t *ta)
     }
 }
 
+/* local change: record the signal of a beacon from a station we already hold a peer entry for
+ * (any link state). Called from the S1G beacon handler, which has the receive metadata. */
+void umac_mesh_note_peer_signal(const uint8_t *peer_mac, int16_t rssi_dbm, int8_t noise_dbm)
+{
+    if (!mesh_ctx.active || peer_mac == NULL)
+    {
+        return;
+    }
+    struct mesh_peer *peer = mesh_peer_find(peer_mac);
+    if (peer != NULL)
+    {
+        peer->bcn_rssi_dbm = rssi_dbm;
+        peer->bcn_noise_dbm = noise_dbm;
+        peer->bcn_ms = mmosal_get_time_ms();
+    }
+}
+
+/* local change: copy out every peer entry in use, established or not, with its last beacon signal. */
+uint8_t mmwlan_mesh_peer_signals(struct mmwlan_mesh_peer_signal *out, uint8_t max)
+{
+    uint8_t n = 0;
+    uint32_t now = mmosal_get_time_ms();
+    for (size_t i = 0; i < MESH_MAX_PEERS && n < max && out != NULL; i++)
+    {
+        if (!mesh_peers[i].used)
+        {
+            continue;
+        }
+        memcpy(out[n].mac, mesh_peers[i].mac, MMWLAN_MAC_ADDR_LEN);
+        out[n].established = (mesh_peers[i].state == MESH_PLINK_ESTAB);
+        out[n].link_state = (uint8_t)mesh_peers[i].state;
+        out[n].has_signal = (mesh_peers[i].bcn_rssi_dbm != MESH_RSSI_NONE);
+        out[n].rssi_dbm = mesh_peers[i].bcn_rssi_dbm;
+        out[n].noise_dbm = mesh_peers[i].bcn_noise_dbm;
+        out[n].age_ms = now - mesh_peers[i].bcn_ms;
+        n++;
+    }
+    return n;
+}
+
 void umac_mesh_handle_peer_beacon(const uint8_t *peer_mac, const uint8_t *ies, uint32_t ies_len)
 {
     if (!mesh_ctx.active || peer_mac == NULL || ies == NULL)
@@ -2132,6 +2178,8 @@ void umac_mesh_mpp_learn(const uint8_t *dst, const uint8_t *mpp)
         return;
     }
     struct mpp_path_entry *p = mpp_path_find(dst);
+    /* local change: log only a new entry or a changed proxy, not every refresh. */
+    bool mpp_changed = (p == NULL) || memcmp(p->mpp, mpp, MMWLAN_MAC_ADDR_LEN) != 0;
     if (p == NULL)
     {
         struct mpp_path_entry *victim = NULL;
@@ -2157,8 +2205,11 @@ void umac_mesh_mpp_learn(const uint8_t *dst, const uint8_t *mpp)
     }
     mac_addr_copy(p->mpp, mpp);
     p->expiry_ms = mmosal_get_time_ms() + MESH_PATH_LIFETIME_MS;
-    MMLOG_INF("MESH MPP learn: " MM_MAC_ADDR_FMT " via " MM_MAC_ADDR_FMT "\n",
-              MM_MAC_ADDR_VAL(dst), MM_MAC_ADDR_VAL(mpp));
+    if (mpp_changed)
+    {
+        MMLOG_INF("MESH MPP learn: " MM_MAC_ADDR_FMT " via " MM_MAC_ADDR_FMT "\n",
+                  MM_MAC_ADDR_VAL(dst), MM_MAC_ADDR_VAL(mpp));
+    }
 }
 
 /* Public: which mesh node proxies off-mesh host `dst`? (S4 probe + the S4b send_to_gates target select.)

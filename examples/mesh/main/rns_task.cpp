@@ -1,6 +1,7 @@
 // microReticulum transport node beside the HaLow mesh example. Interfaces, each optional:
 // a Reticulum TCP client to a server reachable over the mesh, and a UDP broadcast interface
-// that reaches every node on the mesh subnet with no server. No filesystem: the node has a new identity at each restart.
+// that reaches every node on the mesh subnet with no server. No filesystem. With RNS_STORE_IDENTITY the two
+// identities are kept in flash (NVS); nothing else is stored, so path tables are relearned after a restart.
 #include "TcpClientInterface.h"
 #include "UdpInterface.h"
 #include "TcpServerInterface.h"
@@ -15,6 +16,9 @@
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
+#include "esp_task_wdt.h"
+#include "esp_system.h"
+#include "nvs.h"
 #include <time.h>
 #include <stdio.h>
 
@@ -55,6 +59,43 @@ static RNS::Bytes serve_index(const RNS::Bytes& path, const RNS::Bytes& data, co
 
 static void link_established(RNS::Link& link) {
 	printf("RNS: link established %s\n", link.hash().toHex().c_str());
+}
+
+extern "C" void node_restart(const char* why);   // app_main.c: records why, then restarts the board
+
+// An identity kept across restarts. The 64-byte private key is stored as it is, not encrypted,
+// in the board's flash (NVS namespace "rns"). With RNS_STORE_IDENTITY off, or if flash cannot
+// be read or written, a new identity is made, as before. The key is never printed.
+static RNS::Identity stored_identity(const char* key, const char* what) {
+#ifdef CONFIG_RNS_STORE_IDENTITY
+	nvs_handle_t h;
+	if (nvs_open("rns", NVS_READWRITE, &h) == ESP_OK) {
+		uint8_t buf[64];
+		size_t len = sizeof(buf);
+		if (nvs_get_blob(h, key, buf, &len) == ESP_OK && len == sizeof(buf)) {
+			RNS::Identity loaded(false);
+			if (loaded.load_private_key(RNS::Bytes(buf, sizeof(buf)))) {
+				nvs_close(h);
+				printf("RNS: %s identity %s loaded from flash\n", what, loaded.hexhash().c_str());
+				return loaded;
+			}
+			printf("RNS: stored %s identity could not be loaded, making a new one\n", what);
+		}
+		RNS::Identity made;
+		RNS::Bytes prv = made.get_private_key();
+		bool saved = prv.size() == sizeof(buf)
+			&& nvs_set_blob(h, key, prv.data(), prv.size()) == ESP_OK
+			&& nvs_commit(h) == ESP_OK;
+		nvs_close(h);
+		printf("RNS: %s identity %s is new, %s\n", what, made.hexhash().c_str(),
+			saved ? "saved to flash" : "NOT saved (flash write failed), it will change at the next restart");
+		return made;
+	}
+	printf("RNS: flash storage not available, %s identity will change at each restart\n", what);
+#endif
+	RNS::Identity made;
+	printf("RNS: %s identity %s is new and not stored\n", what, made.hexhash().c_str());
+	return made;
 }
 
 static bool mesh_has_address() {
@@ -101,6 +142,7 @@ static void rns_task(void*) {
 		RNS::Transport::register_interface(udp_interface);
 #endif
 		if (tcp == nullptr && udp == nullptr) {
+			// A settings mistake. Restarting cannot fix it, so the task ends here and the board stays up.
 			printf("RNS: setup failed: no interface configured (set a TCP host or turn UDP on)\n");
 			vTaskDelete(NULL);
 			return;
@@ -145,7 +187,12 @@ static void rns_task(void*) {
 #else
 		reticulum.transport_enabled(false);
 #endif
+		// Transport identity: other nodes hold their routes through this node under it. Set before
+		// start(), which makes its own new one only when none is set (Transport.cpp, "Load transport identity").
+		RNS::Identity transport_identity = stored_identity("tid", "transport");
+		RNS::Transport::identity(transport_identity);
 		reticulum.start();
+		printf("RNS: transport identity in use %s\n", RNS::Transport::identity() ? RNS::Transport::identity().hexhash().c_str() : "none");
 		if (tcp) tcp_interface.start();
 		if (tcp2) tcp_interface2.start();
 		if (udp) udp_interface.start();
@@ -160,25 +207,35 @@ static void rns_task(void*) {
 		printf("RNS: transport disabled (endpoint)\n");
 #endif
 
-		identity = RNS::Identity();
+		identity = stored_identity("nid", "NomadNet node");
 		destination = RNS::Destination(identity, RNS::Type::Destination::IN, RNS::Type::Destination::SINGLE, "nomadnetwork", "node");
 		destination.set_link_established_callback(link_established);
 		destination.register_request_handler(RNS::Bytes("/page/index.mu"), serve_index, RNS::Type::Destination::ALLOW_ALL);
 		printf("RNS: NomadNet node \"%s\" destination hash %s\n", CONFIG_RNS_NODE_NAME, destination.hash().toHex().c_str());
 	}
 	catch (const std::exception& e) {
-		printf("RNS: setup failed: %s\n", e.what());
-		vTaskDelete(NULL);
+		printf("RNS: setup failed: %s. Restarting in 10 s.\n", e.what());
+		vTaskDelay(pdMS_TO_TICKS(10000));
+		node_restart("reticulum-setup-failed");
 		return;
 	}
+
+	// From here the task watchdog expects this task to come round within
+	// CONFIG_ESP_TASK_WDT_TIMEOUT_S seconds. If it does not (stuck or stopped), the watchdog
+	// restarts the board (CONFIG_ESP_TASK_WDT_PANIC).
+	esp_err_t wdt_err = esp_task_wdt_add(NULL);
+	printf("RNS: task watchdog on this task: %s, limit %d s\n", wdt_err == ESP_OK ? "on" : esp_err_to_name(wdt_err), CONFIG_ESP_TASK_WDT_TIMEOUT_S);
+	unsigned exceptions_in_a_row = 0;
 
 	bool was_connected = false;
 	uint64_t last_announce_ms = 0;
 	uint64_t last_status_ms = 0;
 	while (true) {
+		esp_task_wdt_reset();
 		try {
 			reticulum.loop();
 			if (server) server->poll();
+			exceptions_in_a_row = 0;
 
 			// Keep stirring hardware randomness in while running.
 			uint32_t r = esp_random();
@@ -212,6 +269,9 @@ static void rns_task(void*) {
 		}
 		catch (const std::exception& e) {
 			printf("RNS: loop exception: %s\n", e.what());
+			// A loop that fails on every pass still looks alive to the watchdog. 200 failed
+			// passes in a row is about two seconds of nothing working: restart.
+			if (++exceptions_in_a_row >= 200) node_restart("reticulum-loop-failing");
 		}
 		vTaskDelay(pdMS_TO_TICKS(10));
 	}

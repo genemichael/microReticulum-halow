@@ -97,6 +97,22 @@ void mmwlan_mesh_peer_open(const uint8_t *peer_mac);
  * Linux node present reads falsely as "never peers"). */
 uint8_t mmwlan_mesh_peer_count(uint8_t estab_macs[][6]);
 
+/* local change: signal of each peer's last beacon, for the app heartbeat. */
+struct mmwlan_mesh_peer_signal
+{
+    uint8_t mac[MMWLAN_MAC_ADDR_LEN];
+    bool established;   /* peer link is established */
+    uint8_t link_state; /* 0 listen, 1 open sent, 2 open received, 3 confirm received, 4 established, 5 holding */
+    bool has_signal;    /* false until a beacon from this station has been heard */
+    int16_t rssi_dbm;   /* signal level of the last beacon, as the chip reported it */
+    int8_t noise_dbm;   /* background noise the chip reported with that beacon */
+    uint32_t age_ms;    /* time since that beacon */
+};
+/** Copy up to @p max peer entries (established or not) into @p out. Returns the number copied. */
+uint8_t mmwlan_mesh_peer_signals(struct mmwlan_mesh_peer_signal *out, uint8_t max);
+/** Internal: the S1G beacon handler records a peer beacon's signal here. */
+void umac_mesh_note_peer_signal(const uint8_t *peer_mac, int16_t rssi_dbm, int8_t noise_dbm);
+
 /** Retired no-op (was a broadcast Peering-Open probe). Kept for ABI compatibility. */
 void mmwlan_mesh_send_test_action(void);
 
