@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# OpenWrt service for rns-halow-node. Install:
+#   copy the program to /usr/bin/rns-halow-node (chmod +x)
+#   copy this file to /etc/init.d/rns-halow-node (chmod +x)
+#   edit IFACE and NAME below, then:
+#   /etc/init.d/rns-halow-node enable; /etc/init.d/rns-halow-node start
+# Output goes to the system log: logread -e rns-halow-node
+START=99
+USE_PROCD=1
+
+IFACE="br-lan"            # interface that holds the HaLow subnet address
+PORT=4242
+NAME="HaLow router"
+KEY="/etc/rns-halow-node.key"
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/bin/rns-halow-node -i "$IFACE" -p "$PORT" -n "$NAME" -k "$KEY"
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}

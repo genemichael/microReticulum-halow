@@ -42,3 +42,6 @@ boards/*/sdkconfig.local
 # The radio firmware and calibration collection are vendored as files, so keep their binaries.
 !vendor/morse-firmware/**
 boards/*/page.local.mu
+
+# Linux node cross-build output
+build-*/
