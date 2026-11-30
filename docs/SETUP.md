@@ -8,7 +8,7 @@ This sets up two things:
 
 All values in this guide are examples. Use your own.
 
-Status: bench experiment. This arrangement was run on two boards and one Pi on 2026-11-19. See "What has
+Status: experiment. This arrangement was first run on two boards and one Pi on 2026-11-19. See "What has
 and has not been shown" at the end.
 
 ## How it fits together
@@ -16,7 +16,7 @@ and has not been shown" at the end.
 - The boards and your HaLow routers form one 802.11s mesh. Every node must use the same mesh name, country
   and channel.
 - Each board runs Reticulum with a UDP interface on port 4242. A packet goes out as a broadcast to the
-  whole subnet and also straight to each neighbor the board has heard recently.
+  whole subnet and also straight to each neighbour the board has heard recently.
 - The Pi sits on the same IP subnet (for example on Ethernet behind a HaLow router) and runs a Reticulum
   `UDPInterface` on the same port.
 - No server address is configured on the boards. A board talks to whatever it hears.
@@ -107,9 +107,11 @@ What the less obvious ones do:
 |---|---|
 | `CONFIG_EXAMPLE_MESH_HOST_OCTET` | Last number of the board's address. `0` picks one from the board's MAC (100 to 163). Two boards can land on the same number. If they do, set a different fixed value on one of them. |
 | `CONFIG_RNS_TCP_HOST` | Leave empty for a UDP-only node. Set it to a Reticulum TCP server's address if you also want a TCP link. |
-| `CONFIG_RNS_UDP_UNICAST` | Also send each packet straight to each neighbor, which the radio retries. Leave on. |
+| `CONFIG_RNS_UDP_UNICAST` | Also send each packet straight to each neighbour, which the radio retries. Leave on. |
 | `CONFIG_RNS_PATH_TABLE_MAX` | Most destinations to remember. About 1 KB of memory each. |
 | `CONFIG_EXAMPLE_MESH_LEAF` | Optional. `y` turns off the mesh's own forwarding on this board, so Reticulum carries every hop. See the note below before using it. |
+| `CONFIG_RNS_STORE_IDENTITY` | On by default. The board keeps its identities in flash so its hashes stay the same across restarts. The private keys are stored unencrypted. See "Things to know". |
+| `CONFIG_RNS_AP` | Optional. `y` adds a 2.4 GHz access point and a Reticulum TCP server for phones. See Part 5. |
 
 The node serves one NomadNet page. To use your own text, put it in `boards/rc32-68/page.local.mu`
 (also ignored by git). It must be 400 bytes or less.
@@ -139,8 +141,17 @@ UdpInterface: listening on port 4242, broadcasting to 10.9.9.255, unicast copies
 UdpInterface: new neighbour 10.9.9.x
 ```
 
-A status line follows every 10 seconds. `udp_nbrs` is the number of neighbors it can hear and `udp_rx`
-should climb when anything else is on the network.
+A status line follows every 10 seconds. `udp_nbrs` is the number of neighbours it can hear and `udp_rx`
+should climb when anything else is on the network. `boots` is how many times the board has started and
+`last_restart` is why it last restarted.
+
+Under it is one line for each mesh peer:
+
+```
+peer[0] <MAC> link=<state> rssi=-61 dBm noise=-103 dBm snr=42 dB beacon_age=<n> ms
+```
+
+The signal level is taken from that peer's beacons. Very close radios read near the top of the scale.
 
 If `established_peers=0` stays in the mesh lines, the board is not joining the mesh. Check the country,
 channel and mesh name against your routers first.
@@ -200,7 +211,30 @@ rnpath <destination hash>
 It should report a path on the HaLow UDP interface. From any NomadNet client on your network, open the
 node by the same hash to load its page.
 
-The board gets a new hash every time it restarts, because it stores nothing.
+The board keeps the same hash across restarts. With `CONFIG_RNS_STORE_IDENTITY=n` it gets a new hash
+every time it restarts.
+
+## Part 5 (optional): phones through the board's own WiFi
+
+The ESP32 on the RC32-68 has an ordinary 2.4 GHz WiFi radio beside the HaLow radio. With these settings
+the board offers a WiFi name and runs a Reticulum TCP server on it:
+
+```
+CONFIG_RNS_TRANSPORT=y
+CONFIG_RNS_AP=y
+CONFIG_RNS_AP_SSID="my-halow-node"
+CONFIG_RNS_AP_PASSWORD="choose-your-own"
+CONFIG_RNS_AP_CHANNEL=6
+CONFIG_RNS_TCP_SERVER_PORT=4242
+```
+
+- The channel here is the 2.4 GHz WiFi channel (1 to 11). It has nothing to do with the HaLow channel.
+- The password must be 8 to 63 characters. Empty means an open network.
+- Up to 4 phones at once.
+
+On the phone, join that WiFi name. It has no internet, so the phone may warn you. In Sideband, Columba or
+NomadNet add a TCP client interface to `192.168.4.1` port `4242`. The board carries the phone's Reticulum
+traffic onto HaLow. The server listens on the access point only, not on the HaLow side.
 
 ## Things to know
 
@@ -212,6 +246,15 @@ The board gets a new hash every time it restarts, because it stores nothing.
   directly, plus broadcasts. It cannot open a TCP link to a host on a router's Ethernet port, so use it
   only with UDP-only settings.
 - **Replies longer than one packet do not work** from this node to Python Reticulum. Keep pages short.
+- **Private keys in flash.** With `CONFIG_RNS_STORE_IDENTITY=y` two 64-byte private keys sit in the
+  board's flash unencrypted. Anyone who can plug into the board's USB port can read them and pose as that
+  node. To wipe them, erase the `nvs` partition (offset 0x9000, size 0x6000). The board makes new ones
+  at the next start.
+- **Watchdog.** If the Reticulum task stops running for 30 seconds the board restarts itself. This is
+  switched on. It has not been seen to fire.
+- **Routers keep their own forwarding switch.** `CONFIG_EXAMPLE_MESH_LEAF=y` only changes the board. On
+  the OpenWrt HaLow routers we use, mesh forwarding was turned off with
+  `uci set mesh11sd.mesh_params.mesh_fwding=0; uci commit; wifi reload`.
 
 ## What has and has not been shown
 
@@ -222,10 +265,18 @@ Shown on the bench, 2026-11-19, two boards and one Pi, United States, channel 43
   forwarding turned off on both.
 - With the Pi's interface in access point mode, a healthy board returned its page in 16 of 18 tries.
 
+Shown on 2026-11-29, one board with the access point on:
+
+- A phone joined to the board's 2.4 GHz access point exchanged messages with a phone on the internet,
+  through the board, HaLow, a HaLow router and a Linux host running Python Reticulum.
+- The board's identities loaded unchanged after a restart.
+
 Not shown:
 
+- Range. One walk test at about a quarter mile: announces were relayed both ways, but a two-way exchange
+  did not complete. The cause was not found.
+- Whether routes through a board survive its restart.
 - Three or more boards in a line.
 - Any country or channel other than the one above.
-- Phones or other clients on the UDP interface.
-- Running for days.
-- Power draw.
+- Running for weeks.
+- Power draw. Nothing has been measured.

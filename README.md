@@ -1,19 +1,70 @@
 # microReticulum-halow
 
-A [microReticulum](https://github.com/attermann/microReticulum) node on the Heltec RC32-68
-(ESP32-S3 with a Morse Micro MM6108 Wi-Fi HaLow radio), built as an ESP-IDF project with no Arduino layer.
+A [Reticulum](https://reticulum.network) transport node on the Heltec RC32-68 (ESP32-S3 with a Morse Micro
+MM6108 Wi-Fi HaLow radio, 902 to 928 MHz in the US). It runs
+[microReticulum](https://github.com/attermann/microReticulum) on plain ESP-IDF, with no Arduino layer.
 
-**Status: bench experiment, not a product.** One thing has been shown on hardware, once (2026-11-16):
-an RC32-68 running this image joined an 802.11s HaLow mesh, opened a Reticulum TCP link across the mesh
-to a Python Reticulum on a Raspberry Pi, announced a destination, and the Pi found a one-hop path to it.
-Nothing else is proven. See "Not shown" below.
+**Status: experiment, not a product.** A few boards run it on one small network. What has been shown on
+hardware and what has not is listed below. Read that list before you rely on anything here.
+
+## What the image does
+
+- Joins an 802.11s HaLow mesh and gives itself a static address in a /24 you choose.
+- Runs a Reticulum transport node with a UDP interface on that subnet: one Reticulum packet per datagram,
+  sent as a broadcast and also straight to each neighbour it has heard. No server address is needed.
+  Python Reticulum joins the same network with a stock `UDPInterface`.
+- Optional: turns the mesh's own forwarding off on the board, so Reticulum carries every hop.
+- Optional: offers a 2.4 GHz WiFi access point on the ESP32's own radio with a Reticulum TCP server, so a
+  phone running Sideband, Columba or NomadNet can use the board as its way onto the HaLow network.
+- Optional: a TCP client link to a Reticulum server reachable over the mesh.
+- Serves one short NomadNet page (400 bytes or less) and announces itself as a NomadNet node.
+- Keeps its identities across restarts (can be turned off).
+- Restarts itself if the Reticulum task stops running (task watchdog, 30 seconds), and prints why it last
+  restarted and how many times it has started.
+- Prints a status line every 10 seconds, with the signal level and noise of each mesh peer.
+
+Setup, step by step, is in [docs/SETUP.md](docs/SETUP.md).
+
+## What has been shown on hardware
+
+All in the United States on channel 43 (923.5 MHz, 1 MHz wide), with three RC32-68 boards, Heltec HD01
+HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host.
+
+- A board announcing over the mesh to Python Reticulum, and its NomadNet page fetched from there
+  (2026-11-16).
+- Two boards exchanging Reticulum traffic over UDP with no server (2026-11-19).
+- A page fetched from a board whose only link was through another board, with the mesh's own forwarding
+  off on both (2026-11-19).
+- A phone joined to a board's 2.4 GHz access point exchanged messages with a phone on the internet. The
+  path was phone, board, HaLow, HD01 router, Linux host, internet (2026-11-29).
+- On one board: identities loaded unchanged after a restart, the restart reason line, and the per-peer
+  signal lines (2026-11-29).
+
+## What has not been shown
+
+- **Range.** One walk test at about a quarter mile: announces were relayed both ways, but a two-way
+  exchange did not complete. The cause was not found.
+- **Replies longer than one packet.** Resource transfers from the board to Python Reticulum 1.5.4 do not
+  complete. Keep pages short.
+- **The watchdog restarting a stuck board.** It is switched on. It has not been seen to fire.
+- **Power draw.** Nothing has been measured. The processor is allowed to slow its clock when idle. No
+  saving is claimed.
+- Whether routes through a board survive its restart now that the identity is kept.
+- Three or more boards in a line.
+- Any country or channel other than the one above.
+- Running for weeks. Uptime has not been recorded.
+- The Linux build in `examples/linux_node`. It compiles for the Mac and cross-compiles for the routers.
+  It has not been run on a router.
 
 ## What is in here
 
 | Path | What | Licence |
 |---|---|---|
-| `examples/mesh/main/TcpClientInterface.*` | Reticulum TCP client interface on lwIP sockets (HDLC framing) | GPL-3.0 |
-| `examples/mesh/main/rns_task.cpp` | Starts Reticulum once the mesh interface is up, announces, prints status | GPL-3.0 |
+| `examples/mesh/main/rns_task.cpp` | Starts Reticulum once the mesh interface is up, announces, serves the page, watchdog | GPL-3.0 |
+| `examples/mesh/main/UdpInterface.*` | Reticulum UDP interface on lwIP sockets (broadcast plus unicast copies) | GPL-3.0 |
+| `examples/mesh/main/TcpServerInterface.*`, `softap.c` | 2.4 GHz access point and Reticulum TCP server for phones | GPL-3.0 |
+| `examples/mesh/main/TcpClientInterface.*` | Reticulum TCP client interface (HDLC framing) | GPL-3.0 |
+| `examples/linux_node/` | The same node as a Linux program, for OpenWrt HaLow routers. Not yet run on a router. | GPL-3.0 |
 | `components/urns/` | Build glue that compiles microReticulum and its dependencies from `deps/` | GPL-3.0 |
 | `boards/rc32-68/` | RC32-68 pin map and settings | GPL-3.0 |
 | `build.sh`, `flash.sh`, `tools/` | Scripts | GPL-3.0 |
@@ -21,11 +72,9 @@ Nothing else is proven. See "Not shown" below.
 | `components/halow/` | Copied from [teapotlaboratories/mm-esp32-halow](https://github.com/teapotlaboratories/mm-esp32-halow) at `c9f3a572` (a patched morselib 2.12.3 with 802.11s mesh), with local changes | Apache-2.0 and others, see the licence files inside it |
 | `vendor/morse-firmware/` | Copied unmodified from [MorseMicro/morse-firmware](https://github.com/MorseMicro/morse-firmware) at `fd41e1cf` | Morse Micro Binary Distribution Licence, see `vendor/morse-firmware/firmware/LICENSE` |
 
-The local changes to the two Teapot Laboratories trees are recorded as patches in `docs/patches/`:
-
-- `halow-local-changes.patch`: a larger buffer so the node accepts the longer protected block that a Linux
-  802.11s node sends in its peering Open, plus diagnostic log lines.
-- `examples-local-changes.patch`: accept a ready-made calibration file, debug logging, a link ordering fix.
+The first local changes to the two Teapot Laboratories trees are recorded as patches in `docs/patches/`.
+Later changes to them are in this repository's git history: quieter driver logging, and the signal level of
+each mesh peer taken from its beacons.
 
 The mesh example's `app_main.c` also quiets the radio's IRQ pin (GPIO14) and drives GPIO3 high to power the
 HaLow regulator before the radio starts. Both are needed on the RC32-68.
@@ -35,6 +84,7 @@ Its original README is kept as `docs/UPSTREAM-README-esp-halow-examples.md`.
 
 ## What is not in here
 
+- **Ready-made images.** You build your own. An image contains your network settings.
 - **Heltec's calibration file** (`bcf_HC01_V2_3V3.mbin`). Its redistribution terms are not known to us, so it is
   not included. It comes from Heltec's `ESP_HaLow` repository, `tools/bcf/libbcf_HC01_V2_L.a`:
 
@@ -44,7 +94,7 @@ Its original README is kept as `docs/UPSTREAM-README-esp-halow-examples.md`.
   ```
 
   The build also expects `bcf_HC01_V2_3V3.mbin.o` next to the `.mbin`.
-- **Network values.** The mesh name, subnet and Reticulum server address in git are placeholders.
+- **Network values.** The mesh name, subnet and addresses in git are placeholders.
   Real values go in `boards/rc32-68/sdkconfig.local`, which is git-ignored.
   Copy `boards/rc32-68/sdkconfig.local.example`.
 - **microReticulum and its dependencies.** Fetched into `deps/` (git-ignored) by `tools/fetch_deps.sh`
@@ -60,7 +110,8 @@ cp boards/rc32-68/sdkconfig.local.example boards/rc32-68/sdkconfig.local   # the
 RC_BCF_MBIN=/path/to/bcf_HC01_V2_3V3.mbin ./build.sh
 ```
 
-The image is `build/mesh/rc32-68/mesh.bin`, about 2.16 MB. The log is `build.log`.
+The image is `build/mesh/rc32-68/mesh.bin`, about 2.2 MB without the access point and about 2.6 MB with
+it. The log is `build.log`.
 
 ## Flash
 
@@ -70,44 +121,29 @@ PORT=/dev/cu.usbmodemXXX ./flash.sh
 
 This writes the bootloader, the partition table and the app. Be sure which board is on the port.
 
-## What the image does
-
-1. Brings up the 802.11s mesh interface and gives itself a static address in the configured /24
-   (host part derived from its MAC).
-2. When the interface is up, starts a microReticulum transport node with one TCP client interface to
-   `CONFIG_RNS_TCP_HOST:CONFIG_RNS_TCP_PORT`.
-3. Creates a destination `rc32.bench`, prints its hash, announces when the TCP link comes up and then every
-   `CONFIG_RNS_ANNOUNCE_INTERVAL_S` seconds.
-4. Prints a status line every 10 s with TCP state, frame counts and free heap.
-
-On the Reticulum server side, `rnpath <hash>` should report a path.
-
 ## Things to know
 
-- **Mesh passphrase.** The fork has one fixed mesh passphrase compiled into the library
-  (`MESH_SAE_PASSWORD` in `umac/mesh/umac_mesh.c`). It is public. Every node built from this source shares it
-  until that is changed. Do not treat a mesh built from this as private.
+- **The mesh passphrase is fixed and public.** The fork has one mesh passphrase compiled into the library
+  (`MESH_SAE_PASSWORD` in `umac/mesh/umac_mesh.c`). Every node built from this source shares it. Do not
+  treat a mesh built from this as private. Reticulum still encrypts its own traffic.
+- **Private keys sit in the board's flash, unencrypted.** With `CONFIG_RNS_STORE_IDENTITY=y` (the default)
+  the node keeps two 64-byte private keys in flash so its addresses stay the same across restarts. Anyone
+  who can plug into the board's USB port can read them and pose as that node. Set it to `n` to get a new
+  identity at every start instead. Path tables are not stored either way.
 - **Linux mesh peers** (for example OpenWrt HaLow routers) needed management frame protection switched off on
   their mesh interface (`ieee80211w=0`) to pass traffic with this node.
+- **Mesh forwarding off** (`CONFIG_EXAMPLE_MESH_LEAF=y`) means the board talks only to radios it hears
+  directly. Use it with UDP-only settings. If your routers run OpenWrt, their forwarding is a separate
+  switch on each router.
+- **Transmit power.** There is no setting. The image asks for the legal maximum for the country code and
+  the radio applies its own limit. On the RC32-68 the chip reported 25 dBm. Staying inside your local limit
+  once antenna gain is added is up to you.
 - **Random numbers.** Without the Arduino layer the Crypto library finds no hardware random source and warns
   at compile time. `rns_task.cpp` feeds the ESP32's hardware generator into the library's generator after it
   starts and before any key is made. This has been read, not tested.
-- **No storage.** The node gets a new identity at each restart, and keeps no path table across restarts.
 - **Three workarounds for building microReticulum under plain ESP-IDF** live in `components/urns/CMakeLists.txt`
   and `rns_task.cpp`: two warnings demoted from errors, the library's bundled TLSF allocator renamed by macro,
   and a `nanosleep()` supplied by the app.
-
-## Not shown
-
-- A Reticulum link, a message, or a resource transfer. Only announce and path request were exercised.
-- Forwarding between two Reticulum interfaces on the board.
-- More than about ten minutes of running. Free heap drifted down by about 9 KB a minute in that time;
-  the cause is not known.
-- More than one radio hop.
-- Two RC32-68s talking to each other.
-- Power draw. Nothing here is tuned for power.
-- The exact image in this repository on hardware. The image that passed on the bench was built from the same
-  sources before the network values were moved into configuration options.
 
 ## Licence
 

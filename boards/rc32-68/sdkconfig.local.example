@@ -25,3 +25,15 @@ CONFIG_RNS_PATH_TABLE_MAX=500
 
 # Optional: turn off the mesh's own forwarding on this board (UDP-only nodes).
 # CONFIG_EXAMPLE_MESH_LEAF=y
+
+# Identities are kept across restarts by default (private keys stored in flash, unencrypted).
+# Uncomment for a new identity at every start instead.
+# CONFIG_RNS_STORE_IDENTITY=n
+
+# Optional: 2.4 GHz access point with a Reticulum TCP server for phones (192.168.4.1).
+# The channel is the 2.4 GHz WiFi channel, not the HaLow channel.
+# CONFIG_RNS_AP=y
+# CONFIG_RNS_AP_SSID="my-halow-node"
+# CONFIG_RNS_AP_PASSWORD="choose-your-own"
+# CONFIG_RNS_AP_CHANNEL=6
+# CONFIG_RNS_TCP_SERVER_PORT=4242
