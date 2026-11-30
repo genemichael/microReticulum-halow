@@ -39,6 +39,9 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
   path was phone, board, HaLow, HD01 router, Linux host, internet (2026-11-29).
 - On one board: identities loaded unchanged after a restart, the restart reason line, and the per-peer
   signal lines (2026-11-29).
+- The Linux build in `examples/linux_node` running as a service on a Heltec HT-H7608 router (OpenWrt
+  23.05.5, MT7628) in mesh mode with the mesh's own forwarding off. It heard three neighbours, links were
+  opened to it and its page was requested (2026-11-30).
 
 ## What has not been shown
 
@@ -52,8 +55,9 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 - Three or more boards in a line.
 - Any country or channel other than the one above.
 - Running for weeks. Uptime has not been recorded.
-- The Linux build in `examples/linux_node`. It compiles for the Mac and cross-compiles for the routers.
-  It has not been run on a router.
+- The Linux build in `examples/linux_node` carrying traffic between two other nodes. It has run on one
+  router and answered for itself. It has not been seen to pass a packet on, and has not been through a
+  power cycle.
 
 ## What is in here
 
@@ -63,7 +67,7 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 | `examples/mesh/main/UdpInterface.*` | Reticulum UDP interface on lwIP sockets (broadcast plus unicast copies) | GPL-3.0 |
 | `examples/mesh/main/TcpServerInterface.*`, `softap.c` | 2.4 GHz access point and Reticulum TCP server for phones | GPL-3.0 |
 | `examples/mesh/main/TcpClientInterface.*` | Reticulum TCP client interface (HDLC framing) | GPL-3.0 |
-| `examples/linux_node/` | The same node as a Linux program, for OpenWrt HaLow routers. Not yet run on a router. | GPL-3.0 |
+| `examples/linux_node/` | The same node as a Linux program, for OpenWrt HaLow routers. Run on one HT-H7608; see the lists above. | GPL-3.0 |
 | `components/urns/` | Build glue that compiles microReticulum and its dependencies from `deps/` | GPL-3.0 |
 | `boards/rc32-68/` | RC32-68 pin map and settings | GPL-3.0 |
 | `build.sh`, `flash.sh`, `tools/` | Scripts | GPL-3.0 |

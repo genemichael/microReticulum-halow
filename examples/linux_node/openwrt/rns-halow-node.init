@@ -9,11 +9,14 @@ START=99
 USE_PROCD=1
 
 IFACE="br-lan"            # interface that holds the HaLow subnet address
+ADDR=""                   # set only if IFACE has no IPv4 address of its own (router in bridge
+                          # mode), for example "10.9.9.20/24". Added at start, not stored elsewhere.
 PORT=4242
 NAME="HaLow router"
 KEY="/etc/rns-halow-node.key"
 
 start_service() {
+	[ -n "$ADDR" ] && ip addr add "$ADDR" broadcast + dev "$IFACE" 2>/dev/null
 	procd_open_instance
 	procd_set_param command /usr/bin/rns-halow-node -i "$IFACE" -p "$PORT" -n "$NAME" -k "$KEY"
 	procd_set_param respawn 3600 5 0
