@@ -283,7 +283,7 @@ A board with no button wired can set `CONFIG_RNS_BUTTON_GPIO=-1`.
 
 A second image makes the board look like an RNode to a phone app. The app needs no change: it pairs
 with the board, sets it up as it would a LoRa radio, and its packets go out over HaLow. Tried with
-Columba on an iPhone. Not tried with any other app or with Android.
+Columba on an iPhone and with Ratspeak on an Android phone. Not tried with Sideband.
 
 ### Build
 
@@ -312,7 +312,7 @@ The board has no LoRa radio. It stores whatever the app sets and reports the sam
 the app checks them. None of them changes anything on the air. What they do change is the speed the app
 believes the link has, and the app paces itself and sets its timeouts from that.
 
-Use these. They are the settings the photo and the voice call were shown with:
+Use these. Text, a photo and a voice call were shown with them in Columba on an iPhone:
 
 | Setting | Value |
 |---|---|
@@ -322,16 +322,20 @@ Use these. They are the settings the photo and the voice call were shown with:
 | Coding rate | 5 (4/5) |
 | Transmit power | Any value. Not used. |
 
-With these the app works to 15,625 bit/s.
+With these the app works to 15,625 bit/s. In Ratspeak on Android, 250 kHz with spreading factor 5 and
+coding rate 5 (31,250 bit/s) also worked for text, a photo and a call.
 
-What was tried, all on 2026-12-02 with Columba on an iPhone, one board:
+What was tried, all on 2026-12-02, one board:
 
-| Bandwidth, spreading factor, coding rate | Speed the app assumes | Text | Photo | Voice call |
-|---|---|---|---|---|
-| 125 kHz, 7, 7 | 3,906 bit/s | not tried | delivered | not tried |
-| 125 kHz, 5, 5 | 15,625 bit/s | delivered | delivered, highest quality | one short call, good |
-| 250 kHz, 7, 5 | 10,937 bit/s | not tried | no result: the HaLow radio had stalled | not tried |
-| 500 kHz, 6, 7 | 26,785 bit/s | delivered | the app restarted its Reticulum process, four times of four | not tried |
+| App | Bandwidth, spreading factor, coding rate | Speed the app assumes | Text | Photo | Voice call |
+|---|---|---|---|---|---|
+| Columba, iPhone | 125 kHz, 7, 7 | 3,906 bit/s | not tried | delivered | not tried |
+| Columba, iPhone | 125 kHz, 5, 5 | 15,625 bit/s | delivered | delivered, highest quality | one short call, good |
+| Columba, iPhone | 250 kHz, 7, 5 | 10,937 bit/s | not tried | no result: the HaLow radio had stalled | not tried |
+| Columba, iPhone | 500 kHz, 6, 7 | 26,785 bit/s | delivered | the app restarted its Reticulum process, four times of four | not tried |
+| Ratspeak, Android | 250 kHz, 5, 5 | 31,250 bit/s | worked | worked | worked |
+
+The Ratspeak row is as reported by the person who ran it; the board's log was not kept for it.
 
 The real rate over Bluetooth and HaLow was well above the assumed speed in every run that worked. A
 transfer of about 400 packets finished in under a minute while the app assumed 3,906 bit/s.
@@ -384,7 +388,9 @@ Shown on 2026-12-02, one board with the Bluetooth image, Columba on an iPhone:
 - A 1,054 byte message (a link through the board and a multi-part transfer) delivered in one second.
 - A photo at the app's highest quality, and one short voice call, at 125 kHz, spreading factor 5,
   coding rate 5.
-- Not shown: Android, any other app, a long call, more than one phone, range.
+- Ratspeak on an Android phone at 250 kHz, spreading factor 5, coding rate 5: text, a photo and a
+  voice call, as reported by the person who ran it.
+- Not shown: Sideband, a long call, more than one phone at once, range.
 
 Shown on the bench, 2026-11-19, two boards and one Pi, United States, channel 43:
 

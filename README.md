@@ -19,7 +19,8 @@ hardware and what has not is listed below. Read that list before you rely on any
     so a phone running Sideband, Columba or NomadNet can use the board as its way onto the HaLow network.
   - **Standalone:** the 2.4 GHz radio stays off. The board is a HaLow transport node only.
 - Optional, as a separate image (`RNS_BLE=1 ./build.sh`): **appears to phone apps as an RNode over
-  Bluetooth LE.** An app that can use an RNode (tried with Columba on an iPhone) pairs with the board and
+  Bluetooth LE.** An app that can use an RNode (tried with Columba on an iPhone and Ratspeak on an
+  Android phone) pairs with the board and
   uses it as its radio, with no change to the app. There is no LoRa radio: the board keeps the radio
   settings the app sends, reports them back, and carries the app's packets onto HaLow. In this image the
   2.4 GHz access point stays off, because the two together ran the board out of memory.
@@ -76,6 +77,9 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
     great, with the app set to 125 kHz, spreading factor 5, coding rate 5.
   - About 700 packets from the phone and 320 to it in four minutes with nothing dropped on the
     Bluetooth side.
+- **Bluetooth RNode image, Ratspeak on an Android phone (2026-12-02), as reported by the person who
+  ran it:** text, a photo and a voice call, with the app set to 250 kHz, spreading factor 5, coding
+  rate 5. The phone stayed connected on a walk with the board carried along.
 - The task watchdog restarting a board whose Reticulum task was stuck behind a stalled HaLow radio
   (2026-12-02, twice).
 
@@ -107,7 +111,8 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
   was found (a packet for a link was cut to 464 bytes before the link's agreed size was applied) and is
   patched; with the patch it passes on a computer against Python Reticulum 1.5.4. It has not been tried
   on a board, so the page limit is still 400 bytes.
-- **Any phone app other than Columba on an iPhone** with the Bluetooth image. Android has not been tried.
+- **Any phone app other than Columba on an iPhone and Ratspeak on Android** with the Bluetooth image.
+  Sideband has not been tried.
 - **Bluetooth and the 2.4 GHz access point at the same time.** They ran the board out of internal memory.
   The Bluetooth image leaves the access point off.
 - **Power draw.** Nothing has been measured. The processor is allowed to slow its clock when idle. No
