@@ -34,8 +34,9 @@ hardware and what has not is listed below. Read that list before you rely on any
 - Serves one short NomadNet page (400 bytes or less) and announces itself as a NomadNet node.
 - Takes in transfers the sender compressed (bzip2), which Python Reticulum does by default.
 - Keeps its identities across restarts (can be turned off).
-- Restarts itself if the Reticulum task stops running (task watchdog, 30 seconds), and prints why it last
-  restarted and how many times it has started.
+- Restarts itself if the Reticulum task stops running (task watchdog, 30 seconds), or if the HaLow
+  driver reports that the radio chip has stopped answering, and prints why it last restarted and how
+  many times it has started.
 - Prints a status line every 10 seconds, with the signal level and noise of each mesh peer.
 
 Setup, step by step, is in [docs/SETUP.md](docs/SETUP.md).
@@ -83,9 +84,14 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 - **The HaLow radio sometimes stops taking and hearing frames.** The log shows
   `Transmit blocked: 6` once a second and the count of received packets stands still. Seen several
   times on 2026-12-02 on the Bluetooth image, once for seventeen minutes with the board otherwise
-  looking alive. If the Reticulum task is caught behind it for 30 seconds the watchdog restarts the
-  board; otherwise a power cycle clears it. The cause is not known. It is not known whether the image
-  without Bluetooth does it too.
+  looking alive. What happens: the radio chip stops answering, the HaLow driver's health check fails
+  about 90 seconds later, and the driver's own recovery reloads the chip but has nothing to bring a mesh
+  back. Why the chip stops is not known. It was not seen in about two and a half hours of logs from
+  images without Bluetooth, and at least six times in about the same time with Bluetooth, which is
+  suggestive and not proof.
+  **The board now restarts itself when the driver reports this** (`CONFIG_RNS_RESTART_ON_RADIO_HANG`,
+  on by default; restart reason `halow-radio-hung`). That is built and linked in. It has not yet been
+  seen to act on a board.
 - **In Columba on an iPhone, with the app's radio set to 500 kHz and spreading factor 6, sending a
   photo restarted the app's own Reticulum process every time** (four of four) and dropped the Bluetooth
   link with it. The same photo path worked at the settings in the list above. Why is not known.

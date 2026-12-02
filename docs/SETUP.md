@@ -342,14 +342,17 @@ transfer of about 400 packets finished in under a minute while the app assumed 3
   to the phone. The app learns a destination when it asks for its path.
 - The phone must be within Bluetooth range of the board.
 - If messages stop going out while the app still shows the RNode as connected, the HaLow side may have
-  stalled (see "Things to know"). Power-cycle the board.
+  stalled (see "Things to know"). The board should restart itself within about two minutes. If it does
+  not, power-cycle it.
 
 ## Things to know
 
-- **The HaLow radio sometimes stalls.** The log shows `Transmit blocked: 6` once a second and nothing
-  is received. Seen several times on 2026-12-02 on the Bluetooth image. The watchdog restarts the board
-  if the Reticulum task is stuck behind it for 30 seconds; if not, the board looks alive but passes
-  nothing until it is power-cycled. The cause is not known.
+- **The HaLow radio sometimes stalls.** The radio chip stops answering; about 90 seconds later the log
+  shows `Health check failed`, then `Transmit blocked: 6`, and nothing is received. Seen several times
+  on 2026-12-02 on the Bluetooth image. The cause is not known. The board now restarts itself when the
+  driver reports it (restart reason `halow-radio-hung`), so it should be back within about two
+  minutes of the chip stopping. That restart is built in but has not yet been seen to act on a board.
+  A board built before this stays up and deaf until it is power-cycled.
 - **The Bluetooth PIN is public** (`123456` unless you change `CONFIG_RNS_BLE_PIN`). Pairing needs the
   button, so it needs the board in hand.
 - **The mesh passphrase is fixed and public.** It is compiled into the HaLow library this project uses.

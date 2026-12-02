@@ -33,3 +33,7 @@ idf_component_register(
     REQUIRES urns halow nvs_flash esp_wifi esp_netif esp_event lwip esp_http_server mbedtls esp_driver_gpio efuse bt esp_timer
     EMBED_TXTFILES "${CMAKE_BINARY_DIR}/rns_page.mu"
 )
+
+# Catch the HaLow driver's "chip restart required" call so the board can restart itself.
+# See __wrap_mmint_mmdrv_host_hw_restart_required in app_main.c.
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mmint_mmdrv_host_hw_restart_required")

@@ -154,6 +154,46 @@ void node_restart(const char *why)
     esp_restart();
 }
 
+/*
+ * Restart when the HaLow radio chip stops answering.
+ *
+ * Seen 2026-12-02: the MM6108 stops answering, every peer's beacons stop, and about 90 s later
+ * the driver's health check fails. The driver then asks for a chip restart by calling
+ * mmdrv_host_hw_restart_required(), but its restart path only restores scan and station state.
+ * It has nothing for the mesh interface, so the board stayed up and deaf until it was
+ * power-cycled, once for seventeen minutes. The driver calls the same function when the chip
+ * reports that it has stopped.
+ *
+ * The call is caught at link time (-Wl,--wrap in CMakeLists.txt) so the driver source is not
+ * changed. The driver library is built with its internal names prefixed "mmint_", so that is
+ * the name caught. The restart is done from a task of its own: the caller is a driver task with a
+ * small stack, and node_restart() writes to flash.
+ */
+extern void __real_mmint_mmdrv_host_hw_restart_required(void);
+static void halow_hung_task(void *arg)
+{
+    (void)arg;
+    node_restart("halow-radio-hung");
+}
+void __wrap_mmint_mmdrv_host_hw_restart_required(void)
+{
+#ifdef CONFIG_RNS_RESTART_ON_RADIO_HANG
+    static bool asked;
+    if (asked)
+    {
+        return;
+    }
+    asked = true;
+    ESP_LOGE(TAG, "the HaLow radio chip has stopped answering: restarting the board");
+    if (xTaskCreate(halow_hung_task, "halowrst", 4096, NULL, 5, NULL) != pdPASS)
+    {
+        esp_restart();
+    }
+#else
+    __real_mmint_mmdrv_host_hw_restart_required();
+#endif
+}
+
 /* The note left by node_restart(), if any. Cleared once read. */
 static char g_restart_note[40] = "";
 static void read_restart_note(void)

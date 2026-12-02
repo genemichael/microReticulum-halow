@@ -97,6 +97,14 @@ config RNS_PORTAL_PASSWORD
 	    Used until the owner saves another one on the settings page. The default is
 	    public, so the settings page warns until it is changed.
 
+config RNS_RESTART_ON_RADIO_HANG
+	bool "Restart the board when the HaLow radio chip stops answering"
+	default y
+	help
+	    The HaLow driver's own recovery reloads the chip but does not bring a mesh back,
+	    so without this the board stays up and deaf until it is power-cycled. With it the
+	    board restarts itself and rejoins. The restart reason is "halow-radio-hung".
+
 config RNS_BLE_RNODE
 	bool "Bluetooth: appear to phone apps as an RNode"
 	default n
