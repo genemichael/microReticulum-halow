@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define NODE_PORTAL_USER "admin"
-#define NODE_FW_VERSION "0.3.0"
+#define NODE_FW_VERSION "0.3.1"
 #define NODE_SERIAL_STATUS_S 60   /* status lines reach the USB console this often; the log on the settings page keeps every one */
 
 typedef struct {
