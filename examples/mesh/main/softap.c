@@ -10,13 +10,14 @@
  */
 #include "sdkconfig.h"
 
-#if CONFIG_RNS_AP
 #include <string.h>
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+
+#include "node.h"
 
 static const char *TAG = "rns-ap";
 
@@ -25,7 +26,7 @@ static void ap_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg;
     if (base != WIFI_EVENT) return;
     if (id == WIFI_EVENT_AP_START) {
-        ESP_LOGI(TAG, "2.4 GHz access point \"%s\" started, channel %d", CONFIG_RNS_AP_SSID, CONFIG_RNS_AP_CHANNEL);
+        ESP_LOGI(TAG, "2.4 GHz access point \"%s\" started, channel %d", node_cfg()->ssid, CONFIG_RNS_AP_CHANNEL);
     } else if (id == WIFI_EVENT_AP_STACONNECTED) {
         wifi_event_ap_staconnected_t *e = (wifi_event_ap_staconnected_t *)data;
         ESP_LOGI(TAG, "client joined " MACSTR, MAC2STR(e->mac));
@@ -38,21 +39,27 @@ static void ap_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #define AP_TRY(call) do { esp_err_t e_ = (call); if (e_ != ESP_OK) { \
     ESP_LOGE(TAG, "%s failed: %s. No 2.4 GHz access point.", #call, esp_err_to_name(e_)); return; } } while (0)
 
-/* Call after esp_netif_init() and esp_event_loop_create_default(). */
+/* Call after esp_netif_init(), esp_event_loop_create_default() and node_cfg_init().
+ * Does nothing in standalone mode unless this start is a setup session. */
 void rns_ap_start(void)
 {
-    size_t pass_len = strlen(CONFIG_RNS_AP_PASSWORD);
-    if (strlen(CONFIG_RNS_AP_SSID) == 0 || strlen(CONFIG_RNS_AP_SSID) > 32) {
-        ESP_LOGE(TAG, "access point name must be 1 to 32 characters. No 2.4 GHz access point.");
+    if (!node_ap_active())
+    {
+        ESP_LOGW(TAG, "standalone mode: 2.4 GHz radio off");
         return;
     }
-    if (pass_len != 0 && (pass_len < 8 || pass_len > 63)) {
-        ESP_LOGE(TAG, "access point password must be empty (open) or 8 to 63 characters. No 2.4 GHz access point.");
+    const node_cfg_t *c = node_cfg();
+    const char *why = NULL;
+    if (!node_cfg_valid(c, &why))
+    {
+        ESP_LOGE(TAG, "%s No 2.4 GHz access point.", why);
         return;
     }
+    size_t pass_len = strlen(c->ap_pass);
 
     /* Default AP netif: 192.168.4.1/24 with a DHCP server for the clients. */
-    if (esp_netif_create_default_wifi_ap() == NULL) {
+    esp_netif_t *ap = esp_netif_create_default_wifi_ap();
+    if (ap == NULL) {
         ESP_LOGE(TAG, "could not create the access point network interface");
         return;
     }
@@ -62,10 +69,10 @@ void rns_ap_start(void)
     AP_TRY(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &ap_event, NULL, NULL));
 
     wifi_config_t wc = { 0 };
-    memcpy(wc.ap.ssid, CONFIG_RNS_AP_SSID, strlen(CONFIG_RNS_AP_SSID));
-    wc.ap.ssid_len = strlen(CONFIG_RNS_AP_SSID);
+    memcpy(wc.ap.ssid, c->ssid, strlen(c->ssid));
+    wc.ap.ssid_len = strlen(c->ssid);
     if (pass_len > 0) {
-        memcpy(wc.ap.password, CONFIG_RNS_AP_PASSWORD, pass_len);
+        memcpy(wc.ap.password, c->ap_pass, pass_len);
         wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
     } else {
         wc.ap.authmode = WIFI_AUTH_OPEN;
@@ -78,8 +85,5 @@ void rns_ap_start(void)
     AP_TRY(esp_wifi_set_config(WIFI_IF_AP, &wc));
     AP_TRY(esp_wifi_start());
     ESP_LOGI(TAG, "access point configured: name \"%s\", %s, up to %d clients",
-             CONFIG_RNS_AP_SSID, pass_len ? "WPA2" : "OPEN", CONFIG_RNS_AP_MAX_CLIENTS);
+             c->ssid, pass_len ? "WPA2" : "OPEN", CONFIG_RNS_AP_MAX_CLIENTS);
 }
-#else
-void rns_ap_start(void) {}
-#endif

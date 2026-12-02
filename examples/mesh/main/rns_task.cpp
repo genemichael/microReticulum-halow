@@ -23,6 +23,8 @@
 #include <stdio.h>
 
 #include "sdkconfig.h"
+#include "node.h"
+#define printf node_printf   // console lines also go to the log shown on the settings page
 #define RNS_PI_HOST          CONFIG_RNS_TCP_HOST
 #define RNS_PI_PORT          CONFIG_RNS_TCP_PORT
 #define RNS_ANNOUNCE_EVERY_S CONFIG_RNS_ANNOUNCE_INTERVAL_S
@@ -32,12 +34,10 @@ static RNS::Reticulum reticulum({RNS::Type::NONE});
 static RNS::Interface tcp_interface(RNS::Type::NONE);
 static RNS::Interface tcp_interface2(RNS::Type::NONE);
 static RNS::Interface udp_interface(RNS::Type::NONE);
-#ifdef CONFIG_RNS_AP
 static RNS::Interface server_interfaces[TcpServer::MAX_SLOTS] = {
 	RNS::Interface(RNS::Type::NONE), RNS::Interface(RNS::Type::NONE),
 	RNS::Interface(RNS::Type::NONE), RNS::Interface(RNS::Type::NONE) };
 static const char* const server_slot_names[TcpServer::MAX_SLOTS] = { "TcpServerClient1", "TcpServerClient2", "TcpServerClient3", "TcpServerClient4" };
-#endif
 static RNS::Identity identity({RNS::Type::NONE});
 static RNS::Destination destination({RNS::Type::NONE});
 
@@ -117,6 +117,10 @@ static void rns_task(void*) {
 	TcpServer* server = nullptr;          // optional TCP server on the 2.4 GHz access point, see CONFIG_RNS_AP
 	try {
 		RNS::loglevel((RNS::LogLevel)CONFIG_RNS_LOG_LEVEL);
+		// The library's own log lines: same text as before, also kept for the settings page.
+		RNS::set_log_callback([](const char* msg, RNS::LogLevel level) {
+			node_printf("%s [%s] %s\n", RNS::getTimeString(), RNS::getLevelName(level), msg);
+		});
 
 		// The library refuses to start with no filesystem registered. Register its own
 		// do-nothing adapter: nothing is stored.
@@ -154,18 +158,20 @@ static void rns_task(void*) {
 			RNS::Transport::register_interface(tcp_interface2);
 		}
 
-#ifdef CONFIG_RNS_AP
-		// One Reticulum interface per client slot, as Python's TCP server spawns one per client.
-		// Gateway mode: the node looks up paths it does not know on behalf of the phones.
-		server = new TcpServer("WIFI_AP_DEF", CONFIG_RNS_TCP_SERVER_PORT);
-		for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) {
-			TcpServerClient* slot = new TcpServerClient(server_slot_names[i]);
-			server->add_slot(slot);
-			server_interfaces[i] = slot;
-			server_interfaces[i].mode(RNS::Type::Interface::MODE_GATEWAY);
-			RNS::Transport::register_interface(server_interfaces[i]);
+		// The TCP server exists only while the 2.4 GHz access point is up: companion mode, or a
+		// setup session. In standalone mode there is no 2.4 GHz interface to listen on.
+		if (node_ap_active()) {
+			// One Reticulum interface per client slot, as Python's TCP server spawns one per client.
+			// Gateway mode: the node looks up paths it does not know on behalf of the phones.
+			server = new TcpServer("WIFI_AP_DEF", CONFIG_RNS_TCP_SERVER_PORT);
+			for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) {
+				TcpServerClient* slot = new TcpServerClient(server_slot_names[i]);
+				server->add_slot(slot);
+				server_interfaces[i] = slot;
+				server_interfaces[i].mode(RNS::Type::Interface::MODE_GATEWAY);
+				RNS::Transport::register_interface(server_interfaces[i]);
+			}
 		}
-#endif
 
 		reticulum = RNS::Reticulum();   // calls RNG.begin()
 
@@ -196,10 +202,10 @@ static void rns_task(void*) {
 		if (tcp) tcp_interface.start();
 		if (tcp2) tcp_interface2.start();
 		if (udp) udp_interface.start();
-#ifdef CONFIG_RNS_AP
-		for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) server_interfaces[i].start();
-		printf("RNS: TCP server for phones on the 2.4 GHz access point, port %d\n", CONFIG_RNS_TCP_SERVER_PORT);
-#endif
+		if (server) {
+			for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) server_interfaces[i].start();
+			printf("RNS: TCP server for phones on the 2.4 GHz access point, port %d\n", CONFIG_RNS_TCP_SERVER_PORT);
+		}
 		printf("RNS: interfaces tcp=%s udp=%s\n", tcp ? RNS_PI_HOST : "off", udp ? "on" : "off");
 #ifdef CONFIG_RNS_TRANSPORT
 		printf("RNS: transport ENABLED\n");

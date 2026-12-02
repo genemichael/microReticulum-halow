@@ -14,8 +14,16 @@ hardware and what has not is listed below. Read that list before you rely on any
   sent as a broadcast and also straight to each neighbour it has heard. No server address is needed.
   Python Reticulum joins the same network with a stock `UDPInterface`.
 - Optional: turns the mesh's own forwarding off on the board, so Reticulum carries every hop.
-- Optional: offers a 2.4 GHz WiFi access point on the ESP32's own radio with a Reticulum TCP server, so a
-  phone running Sideband, Columba or NomadNet can use the board as its way onto the HaLow network.
+- Runs in one of two modes, which the owner can switch without reflashing:
+  - **Companion:** offers a 2.4 GHz WiFi access point on the ESP32's own radio with a Reticulum TCP server,
+    so a phone running Sideband, Columba or NomadNet can use the board as its way onto the HaLow network.
+  - **Standalone:** the 2.4 GHz radio stays off. The board is a HaLow transport node only.
+- Serves a settings page at `http://192.168.4.1/` on its access point: mode, access point name and
+  password, the page's own password, the board's status, and its recent log. Each board names its access
+  point `RNS-HaLow-` plus the last four characters of its MAC until the owner changes it.
+- Has a setup button (the user button, GPIO0). Held 10 seconds and released, the access point and settings
+  page come up for one start, even in standalone mode. Held 20 seconds and released, the saved settings
+  are erased. Identities are not touched.
 - Optional: a TCP client link to a Reticulum server reachable over the mesh.
 - Serves one short NomadNet page (400 bytes or less) and announces itself as a NomadNet node.
 - Keeps its identities across restarts (can be turned off).
@@ -42,10 +50,21 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 - The Linux build in `examples/linux_node` running as a service on a Heltec HT-H7608 router (OpenWrt
   23.05.5, MT7628) in mesh mode with the mesh's own forwarding off. It heard three neighbours, links were
   opened to it and its page was requested (2026-11-30).
+- The settings page on a phone joined to a board's access point: sign-in, the status box and the log page
+  (2026-12-01).
+- Three boards flashed from the same source each came up with their own access point name
+  (2026-12-01).
+- A picture sent between two phone apps arrived with two boards relaying it in between, as reported by
+  the person who sent it (2026-12-01). The boards only passed it on. See the next list for transfers the
+  board itself sends.
 
 ## What has not been shown
 
 - **Range.** Not tested yet.
+- **Saving settings, standalone mode and the button.** The code is in and builds. None of the three has
+  been tried on a board yet.
+- **Voice calls.** One LXST call across two boards connected and lost almost all of its audio. The cause
+  is not known.
 - **Replies longer than one packet.** Resource transfers from the board to Python Reticulum 1.5.4 do not
   complete. Keep pages short.
 - **The watchdog restarting a stuck board.** It is switched on. It has not been seen to fire.
@@ -66,6 +85,7 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 | `examples/mesh/main/rns_task.cpp` | Starts Reticulum once the mesh interface is up, announces, serves the page, watchdog | GPL-3.0 |
 | `examples/mesh/main/UdpInterface.*` | Reticulum UDP interface on lwIP sockets (broadcast plus unicast copies) | GPL-3.0 |
 | `examples/mesh/main/TcpServerInterface.*`, `softap.c` | 2.4 GHz access point and Reticulum TCP server for phones | GPL-3.0 |
+| `examples/mesh/main/nodecfg.c`, `portal.c`, `nodelog.c`, `node.h` | Settings kept in flash, the setup button, the settings page, and the log kept in memory | GPL-3.0 |
 | `examples/mesh/main/TcpClientInterface.*` | Reticulum TCP client interface (HDLC framing) | GPL-3.0 |
 | `examples/linux_node/` | The same node as a Linux program, for OpenWrt HaLow routers. Run on one HT-H7608; see the lists above. | GPL-3.0 |
 | `components/urns/` | Build glue that compiles microReticulum and its dependencies from `deps/` | GPL-3.0 |
@@ -113,8 +133,7 @@ cp boards/rc32-68/sdkconfig.local.example boards/rc32-68/sdkconfig.local   # the
 RC_BCF_MBIN=/path/to/bcf_HC01_V2_3V3.mbin ./build.sh
 ```
 
-The image is `build/mesh/rc32-68/mesh.bin`, about 2.2 MB without the access point and about 2.6 MB with
-it. The log is `build.log`.
+The image is `build/mesh/rc32-68/mesh.bin`, about 2.6 MB. The log is `build.log`.
 
 ## Flash
 
@@ -133,6 +152,16 @@ This writes the bootloader, the partition table and the app. Be sure which board
   the node keeps two 64-byte private keys in flash so its addresses stay the same across restarts. Anyone
   who can plug into the board's USB port can read them and pose as that node. Set it to `n` to get a new
   identity at every start instead. Path tables are not stored either way.
+- **The factory passwords are public.** A board built with the defaults has the access point password
+  `rnsgateway` and the settings page sign-in `admin` / `password`. The settings page shows a warning until
+  both are changed. Change them before a board leaves your bench.
+- **The settings page is plain HTTP.** Its password crosses the access point's WiFi unencrypted beyond
+  what the WiFi password gives. The page answers only on the access point, not on the HaLow side.
+- **Saving settings restarts the board.** Bad saved settings are ignored at start, so a bad save cannot
+  lock you out. The 20 second button hold erases them.
+- **The button is GPIO0,** the pin the chip reads at reset to choose flashing mode. The firmware acts
+  only when the button is released, so it never restarts while the button is down.
+- **Opening the USB serial port restarts the board.** Read the log from the settings page instead.
 - **Linux mesh peers** (for example OpenWrt HaLow routers) needed management frame protection switched off on
   their mesh interface (`ieee80211w=0`) to pass traffic with this node.
 - **Mesh forwarding off** (`CONFIG_EXAMPLE_MESH_LEAF=y`) means the board talks only to radios it hears

@@ -111,7 +111,7 @@ What the less obvious ones do:
 | `CONFIG_RNS_PATH_TABLE_MAX` | Most destinations to remember. About 1 KB of memory each. |
 | `CONFIG_EXAMPLE_MESH_LEAF` | Optional. `y` turns off the mesh's own forwarding on this board, so Reticulum carries every hop. See the note below before using it. |
 | `CONFIG_RNS_STORE_IDENTITY` | On by default. The board keeps its identities in flash so its hashes stay the same across restarts. The private keys are stored unencrypted. See "Things to know". |
-| `CONFIG_RNS_AP` | Optional. `y` adds a 2.4 GHz access point and a Reticulum TCP server for phones. See Part 5. |
+| `CONFIG_RNS_AP` | The mode a board starts in until its owner saves a choice. `y` is companion (2.4 GHz access point and a Reticulum TCP server for phones), `n` is standalone (2.4 GHz off). See Parts 5 and 6. |
 
 The node serves one NomadNet page. To use your own text, put it in `boards/rc32-68/page.local.mu`
 (also ignored by git). It must be 400 bytes or less.
@@ -214,27 +214,69 @@ node by the same hash to load its page.
 The board keeps the same hash across restarts. With `CONFIG_RNS_STORE_IDENTITY=n` it gets a new hash
 every time it restarts.
 
-## Part 5 (optional): phones through the board's own WiFi
+## Part 5: phones through the board's own WiFi
 
-The ESP32 on the RC32-68 has an ordinary 2.4 GHz WiFi radio beside the HaLow radio. With these settings
-the board offers a WiFi name and runs a Reticulum TCP server on it:
+The ESP32 on the RC32-68 has an ordinary 2.4 GHz WiFi radio beside the HaLow radio. In companion mode the
+board offers a WiFi name and runs a Reticulum TCP server on it. To build an image that starts in
+companion mode:
 
 ```
 CONFIG_RNS_TRANSPORT=y
 CONFIG_RNS_AP=y
-CONFIG_RNS_AP_SSID="my-halow-node"
-CONFIG_RNS_AP_PASSWORD="choose-your-own"
 CONFIG_RNS_AP_CHANNEL=6
 CONFIG_RNS_TCP_SERVER_PORT=4242
 ```
 
+- The WiFi name is `RNS-HaLow-` plus the last four characters of the board's MAC, for example
+  `RNS-HaLow-1A2B`, so every board from one image has its own name.
+- The password is `rnsgateway` and the settings page sign-in is `admin` / `password`. These are public.
+  Change them on the settings page (Part 6). To build in your own, set `CONFIG_RNS_AP_SSID`,
+  `CONFIG_RNS_AP_PASSWORD` and `CONFIG_RNS_PORTAL_PASSWORD`.
 - The channel here is the 2.4 GHz WiFi channel (1 to 11). It has nothing to do with the HaLow channel.
-- The password must be 8 to 63 characters. Empty means an open network.
-- Up to 4 phones at once.
+- Up to 4 Reticulum apps at once. Each app on a phone counts as one.
 
 On the phone, join that WiFi name. It has no internet, so the phone may warn you. In Sideband, Columba or
 NomadNet add a TCP client interface to `192.168.4.1` port `4242`. The board carries the phone's Reticulum
 traffic onto HaLow. The server listens on the access point only, not on the HaLow side.
+
+## Part 6: the settings page and the button
+
+Nothing here needs a reflash.
+
+### The settings page
+
+Join the board's WiFi and type `192.168.4.1` into a browser. The board does not announce the page, so
+the phone will not prompt you to sign in to the network. Sign in with user `admin` and the page password.
+
+The page has:
+
+- **Status:** the board's two newest status lines, with mode, start count, last restart reason and
+  neighbour counts.
+- **Log** and **Connections and restarts:** the board's recent console lines, and a shorter list that
+  keeps starts, phones joining and leaving, and settings changes. Opening the USB serial port restarts
+  the board, so this is the way to read the log without doing that. Both are lost at a restart.
+- **Mode:** companion or standalone.
+- **Access point:** name, and password (8 to 63 characters, or empty for an open network).
+- **Settings page:** a new password for the page.
+- **Restart** and **erase saved settings.**
+
+Saving restarts the board. A yellow warning stays at the top until both factory passwords are changed.
+
+### Standalone mode
+
+In standalone mode the 2.4 GHz radio is off and there is no settings page. The board is a HaLow
+transport node only. Use the button to get back in.
+
+### The button
+
+The user button on the RC32-68 (GPIO0). Nothing happens until you let go.
+
+| Hold, then release | What happens |
+|---|---|
+| 10 seconds | The board restarts with the access point and settings page on for that one start, using the saved name and password. Saved settings are not changed. |
+| 20 seconds | The saved settings are erased, then the same. The board is back to the name and passwords built into its image. Its identities are kept. |
+
+A board with no button wired can set `CONFIG_RNS_BUTTON_GPIO=-1`.
 
 ## Things to know
 
@@ -271,9 +313,15 @@ Shown on 2026-11-29, one board with the access point on:
   through the board, HaLow, a HaLow router and a Linux host running Python Reticulum.
 - The board's identities loaded unchanged after a restart.
 
+Shown on 2026-12-01:
+
+- The settings page on a phone: sign-in, the status box and the log page.
+- Three boards from the same source each came up with their own access point name.
+
 Not shown:
 
 - Range. Not tested yet.
+- Saving settings, standalone mode and the button. None has been tried on a board yet.
 - Whether routes through a board survive its restart.
 - Three or more boards in a line.
 - Any country or channel other than the one above.

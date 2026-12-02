@@ -8,6 +8,10 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "node.h"
+#define printf node_printf   // console lines also go to the log shown on the settings page
+#endif
 
 #define UDP_REOPEN_MS 5000
 #define NEIGHBOUR_TTL_MS 900000   // 15 minutes without hearing a neighbour

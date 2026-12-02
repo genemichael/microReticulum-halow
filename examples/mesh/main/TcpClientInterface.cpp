@@ -8,6 +8,10 @@
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "node.h"
+#define printf node_printf   // console lines also go to the log shown on the settings page
+#endif
 
 #define HDLC_FLAG     0x7E
 #define HDLC_ESC      0x7D

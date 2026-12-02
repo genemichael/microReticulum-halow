@@ -34,6 +34,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "sdkconfig.h"
+#include "node.h"
 #ifdef CONFIG_PM_ENABLE
 #include "esp_pm.h"
 #endif
@@ -215,6 +216,7 @@ void app_main(void)
         nvs_err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(nvs_err);
+    node_log_init();   /* from here on, log lines are also kept for the settings page */
 
     /* Why this start happened. Also repeated in every heartbeat line, because nobody is
      * watching the console at the moment an outdoor board restarts. */
@@ -255,7 +257,10 @@ void app_main(void)
     gpio_set_level(3, 1);
     vTaskDelay(pdMS_TO_TICKS(100));
 
-    extern void rns_ap_start(void); rns_ap_start();   /* 2.4 GHz access point, if configured */
+    node_cfg_init();   /* saved settings, and whether the button asked for a setup session */
+    extern void rns_ap_start(void); rns_ap_start();   /* 2.4 GHz access point, in companion mode or a setup session */
+    node_portal_start();                              /* settings page on the access point */
+    node_button_start();
 
     mmhalow_init(NULL);
     mmhalow_print_version_info();
@@ -338,10 +343,11 @@ void app_main(void)
         uint8_t n_peers = mmwlan_mesh_peer_count(NULL);
 
         ESP_LOGI(TAG, "uptime=%" PRIu32 "s established_peers=%u gates_known=%u heap=%" PRIu32
-                      " boots=%" PRIu32 " last_restart=%s%s%s",
+                      " boots=%" PRIu32 " last_restart=%s%s%s mode=%s",
                  uptime_s, (unsigned)n_peers, (unsigned)mmwlan_mesh_gate_count(),
                  esp_get_free_heap_size(), boots, reset_reason_name(reset_reason),
-                 g_restart_note[0] ? "/" : "", g_restart_note);
+                 g_restart_note[0] ? "/" : "", g_restart_note,
+                 node_setup_session() ? "setup" : (node_cfg()->companion ? "companion" : "standalone"));
 
         static const char *const link_names[] = { "listen", "open-sent", "open-received",
                                                   "confirm-received", "established", "holding" };

@@ -61,9 +61,15 @@ config RNS_STORE_IDENTITY
 	    (offset 0x9000, size 0x6000).
 
 config RNS_AP
-	bool "2.4 GHz access point with a Reticulum TCP server for phones"
+	bool "Factory mode is companion: 2.4 GHz access point with a Reticulum TCP server for phones"
 	default n
 	help
+	    This is only the mode a board starts in until its owner saves a choice on the
+	    settings page. y = companion (access point on), n = standalone (2.4 GHz off).
+	    Either way the owner can switch without reflashing: the settings page is at
+	    http://192.168.4.1/ on the access point, and holding the button for 10 seconds
+	    brings the access point up for one start when it is off.
+
 	    The board offers a 2.4 GHz WiFi name on the ESP32's own radio. A phone joins it
 	    and connects Sideband, Columba or NomadNet to the board as a TCP client
 	    (address 192.168.4.1). The board carries the phone's Reticulum traffic onto the
@@ -71,37 +77,53 @@ config RNS_AP
 	    The server listens on the access point only, not on the HaLow side.
 
 config RNS_AP_SSID
-	string "2.4 GHz access point name"
-	default "rns-halow-node"
-	depends on RNS_AP
+	string "Factory 2.4 GHz access point name (empty = RNS-HaLow- plus the last two bytes of the MAC)"
+	default ""
+	help
+	    Used until the owner saves another name on the settings page. Leave empty so every
+	    board built from one image gets its own name, for example RNS-HaLow-1A2B.
 
 config RNS_AP_PASSWORD
-	string "2.4 GHz access point password (8 to 63 characters, empty for open)"
-	default ""
-	depends on RNS_AP
+	string "Factory 2.4 GHz access point password (8 to 63 characters, empty for open)"
+	default "rnsgateway"
+	help
+	    Used until the owner saves another one on the settings page. The default is
+	    public, so the settings page warns until it is changed.
+
+config RNS_PORTAL_PASSWORD
+	string "Factory settings page password (1 to 32 characters, user is admin)"
+	default "password"
+	help
+	    Used until the owner saves another one on the settings page. The default is
+	    public, so the settings page warns until it is changed.
+
+config RNS_BUTTON_GPIO
+	int "Setup button GPIO (-1 for none)"
+	default 0
+	range -1 48
+	help
+	    Held 10 s and released: one start with the access point and settings page on.
+	    Held 20 s and released: saved settings erased. GPIO0 is the user button on the
+	    RC32-68.
 
 config RNS_AP_CHANNEL
 	int "2.4 GHz channel"
 	default 6
 	range 1 11
-	depends on RNS_AP
 
 config RNS_AP_MAX_CLIENTS
 	int "Most phones joined to the access point at once"
 	default 4
 	range 1 8
-	depends on RNS_AP
 
 config RNS_TCP_SERVER_PORT
 	int "Reticulum TCP server port on the access point"
 	default 4242
-	depends on RNS_AP
 
 config RNS_TCP_SERVER_CLIENTS
 	int "Most Reticulum TCP clients at once"
 	default 4
 	range 1 4
-	depends on RNS_AP
 
 config RNS_ANNOUNCE_INTERVAL_S
 	int "Seconds between announces"

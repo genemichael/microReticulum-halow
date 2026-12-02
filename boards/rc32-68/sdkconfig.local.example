@@ -30,10 +30,17 @@ CONFIG_RNS_PATH_TABLE_MAX=500
 # Uncomment for a new identity at every start instead.
 # CONFIG_RNS_STORE_IDENTITY=n
 
-# Optional: 2.4 GHz access point with a Reticulum TCP server for phones (192.168.4.1).
+# Mode the board starts in until its owner saves a choice on the settings page.
+# y = companion: 2.4 GHz access point with a Reticulum TCP server for phones (192.168.4.1).
+# Left out = standalone: 2.4 GHz off. Hold the button 10 s and release to reach the settings page.
 # The channel is the 2.4 GHz WiFi channel, not the HaLow channel.
 # CONFIG_RNS_AP=y
-# CONFIG_RNS_AP_SSID="my-halow-node"
-# CONFIG_RNS_AP_PASSWORD="choose-your-own"
 # CONFIG_RNS_AP_CHANNEL=6
 # CONFIG_RNS_TCP_SERVER_PORT=4242
+
+# Factory name and passwords. Left out, the name is RNS-HaLow- plus the end of the board's MAC,
+# the access point password is "rnsgateway" and the settings page sign-in is admin / "password".
+# Those are public. Change them on the settings page, or build in your own here.
+# CONFIG_RNS_AP_SSID="my-halow-node"
+# CONFIG_RNS_AP_PASSWORD="choose-your-own"
+# CONFIG_RNS_PORTAL_PASSWORD="choose-your-own"

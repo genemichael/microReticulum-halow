@@ -24,3 +24,8 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
 # (set up in app_main.c, no sleep modes). To turn off for a board, put CONFIG_PM_ENABLE=n in
 # its local settings file.
 CONFIG_PM_ENABLE=y
+
+# Settings page: phone browsers send long request headers, and the page, the Reticulum TCP
+# server and the UDP interface together need more sockets than the default 10.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
+CONFIG_LWIP_MAX_SOCKETS=16
