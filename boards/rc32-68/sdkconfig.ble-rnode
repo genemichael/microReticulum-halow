@@ -1,0 +1,26 @@
+# Bluetooth LE (NimBLE) for the RNode service, examples/mesh/main/RnodeBle.cpp.
+# Add this file to SDKCONFIG_DEFAULTS after the board and example defaults.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=512
+CONFIG_BT_NIMBLE_SM_SC=y
+CONFIG_RNS_BLE_RNODE=y
+# The Bluetooth host takes its memory from the external RAM, leaving the internal RAM to the
+# radio drivers. Internal RAM ran out with the first image (2026-12-02).
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# Ordinary small allocations (Reticulum's tables and packets) used to be taken from the internal
+# RAM first. Under traffic they filled it, leaving nothing for the Bluetooth controller and the
+# HaLow SPI driver, which can only use internal RAM (seen 2026-12-02: internal free fell from
+# 97 KB to 10 KB in three minutes of messaging). Send all but the smallest to the external RAM
+# and keep a larger part of the internal RAM back for the drivers. With the limit at 128 bytes the
+# internal RAM still fell with traffic (122 KB to 63 KB over about 1,400 packets), so it is now 0:
+# every ordinary allocation goes to the external RAM first.
+# Do NOT set this to 0. Tried 2026-12-02 (image 603d3be4...): the HaLow side stopped passing packets
+# about two minutes after start, then "Transmit blocked" and a task watchdog restart at six minutes.
+# At 128 the same board ran 26 minutes and 1,080 packets each way with internal RAM levelling at 64 KB.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=128
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072

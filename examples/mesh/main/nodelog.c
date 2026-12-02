@@ -134,6 +134,22 @@ int node_printf(const char *fmt, ...)
     return n;
 }
 
+/* Status lines: every one goes into the log kept in memory, and only some reach the USB
+ * console, so the console stays readable while the settings page keeps the detail. */
+void node_status(bool serial, const char *fmt, ...)
+{
+    va_list ap, copy;
+    va_start(ap, fmt);
+    va_copy(copy, ap);
+    add_fmt(fmt, copy);
+    va_end(copy);
+    if (serial)
+    {
+        vprintf(fmt, ap);
+    }
+    va_end(ap);
+}
+
 static size_t ring_copy(const ring_t *r, char *out, size_t max)
 {
     if (s_mux == NULL || r->buf == NULL || max == 0 || xSemaphoreTake(s_mux, pdMS_TO_TICKS(200)) != pdTRUE)

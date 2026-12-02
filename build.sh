@@ -20,6 +20,11 @@ if [ -f "$LOCAL" ]; then
 else
 	echo "no boards/$BOARD/sdkconfig.local: building with PLACEHOLDER network values"
 fi
+# RNS_BLE=1 builds the Bluetooth image: the board appears to phone apps as an RNode (docs/SETUP.md, part 7).
+if [ "${RNS_BLE:-0}" = 1 ]; then
+	DEFS="$DEFS;$PWD/boards/$BOARD/sdkconfig.ble-rnode"
+	echo "Bluetooth RNode image (boards/$BOARD/sdkconfig.ble-rnode)"
+fi
 if [ -f "boards/$BOARD/page.local.mu" ]; then
 	export RNS_PAGE_FILE="$PWD/boards/$BOARD/page.local.mu"
 	echo "using boards/$BOARD/page.local.mu"

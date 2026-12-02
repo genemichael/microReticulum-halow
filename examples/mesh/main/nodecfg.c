@@ -8,6 +8,7 @@
  *
  * Button (GPIO0 on the RC32-68). Everything happens on RELEASE: GPIO0 is the pin the chip
  * reads at reset to choose flashing mode, so the board must never restart while it is held.
+ *   held 5 s, then released: Bluetooth pairing mode for a short while (images with Bluetooth).
  *   held 10 s, then released: restart into a setup session. The access point and settings
  *     page come up for that one start with the saved name and password, even in standalone
  *     mode. Saved settings are not changed.
@@ -34,6 +35,7 @@ static const char *TAG = "node-cfg";
 
 #define CFG_NS "cfg"
 #define SETUP_MAGIC 0x53455455u /* 'SETU' */
+#define HOLD_PAIR_MS 5000
 #define HOLD_SETUP_MS 10000
 #define HOLD_ERASE_MS 20000
 
@@ -160,13 +162,21 @@ void node_cfg_init(void)
     s_setup = (esp_reset_reason() == ESP_RST_SW && s_setup_flag == SETUP_MAGIC);
     s_setup_flag = 0;
     load();
+    ESP_LOGW(TAG, "firmware version " NODE_FW_VERSION);
     ESP_LOGW(TAG, "mode: %s%s, access point name \"%s\"", s_cfg.companion ? "companion" : "standalone",
              s_setup ? " (setup session for this start)" : "", s_cfg.ssid);
 }
 
 const node_cfg_t *node_cfg(void) { return &s_cfg; }
 bool node_setup_session(void) { return s_setup; }
+#ifdef CONFIG_RNS_BLE_RNODE
+/* An image with Bluetooth keeps the 2.4 GHz radio off: the two together ran the board out of
+ * internal memory (seen 2026-12-02). The access point and settings page still come up for a
+ * setup session (button held 10 s), and Bluetooth stays off for that start. */
+bool node_ap_active(void) { return s_setup; }
+#else
 bool node_ap_active(void) { return s_cfg.companion || s_setup; }
+#endif
 bool node_using_default_ap_pass(void) { return strcmp(s_cfg.ap_pass, CONFIG_RNS_AP_PASSWORD) == 0; }
 bool node_using_default_portal_pass(void) { return strcmp(s_cfg.portal_pass, CONFIG_RNS_PORTAL_PASSWORD) == 0; }
 
@@ -208,13 +218,18 @@ static void button_task(void *arg)
     (void)arg;
     const gpio_num_t pin = (gpio_num_t)CONFIG_RNS_BUTTON_GPIO;
     uint32_t held_ms = 0;
-    bool said_setup = false, said_erase = false;
+    bool said_pair = false, said_setup = false, said_erase = false;
     for (;;)
     {
         vTaskDelay(pdMS_TO_TICKS(50));
         if (gpio_get_level(pin) == 0)
         {
             held_ms += 50;
+            if (held_ms >= HOLD_PAIR_MS && !said_pair)
+            {
+                said_pair = true;
+                ESP_LOGW(TAG, "button held 5 s: release now for Bluetooth pairing mode, or keep holding to 10 s for a setup session");
+            }
             if (held_ms >= HOLD_SETUP_MS && !said_setup)
             {
                 said_setup = true;
@@ -239,8 +254,12 @@ static void button_task(void *arg)
             s_setup_flag = SETUP_MAGIC;
             node_restart("setup-session");
         }
+        else if (held_ms >= HOLD_PAIR_MS)
+        {
+            node_ble_pairing_open();
+        }
         held_ms = 0;
-        said_setup = said_erase = false;
+        said_pair = said_setup = said_erase = false;
     }
 }
 
@@ -251,7 +270,7 @@ void node_button_start(void)
     gpio_set_direction(pin, GPIO_MODE_INPUT);
     gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
     xTaskCreate(button_task, "button", 3072, NULL, 3, NULL);
-    ESP_LOGI(TAG, "setup button on GPIO%d: hold 10 s and release for a setup session, 20 s to erase saved settings",
+    ESP_LOGI(TAG, "setup button on GPIO%d: hold 5 s and release for Bluetooth pairing, 10 s for a setup session, 20 s to erase saved settings",
              CONFIG_RNS_BUTTON_GPIO);
 }
 #else

@@ -273,13 +273,85 @@ The user button on the RC32-68 (GPIO0). Nothing happens until you let go.
 
 | Hold, then release | What happens |
 |---|---|
+| 5 seconds | Bluetooth image only: a new phone can pair for the next two minutes. See part 7. |
 | 10 seconds | The board restarts with the access point and settings page on for that one start, using the saved name and password. Saved settings are not changed. |
 | 20 seconds | The saved settings are erased, then the same. The board is back to the name and passwords built into its image. Its identities are kept. |
 
 A board with no button wired can set `CONFIG_RNS_BUTTON_GPIO=-1`.
 
+## Part 7: a phone over Bluetooth (the board as an RNode)
+
+A second image makes the board look like an RNode to a phone app. The app needs no change: it pairs
+with the board, sets it up as it would a LoRa radio, and its packets go out over HaLow. Tried with
+Columba on an iPhone. Not tried with any other app or with Android.
+
+### Build
+
+```
+RNS_BLE=1 RC_BCF_MBIN=/path/to/bcf_HC01_V2_3V3.mbin ./build.sh
+```
+
+Then flash as in part 2. In this image the 2.4 GHz access point and its TCP server stay off, whatever
+mode is saved: with both on, the board ran out of internal memory as soon as a phone connected. The
+settings page is still there in a setup session (button held 10 seconds), and Bluetooth is off for that
+one start.
+
+### Pair
+
+1. Hold the user button 5 seconds and let go. For the next two minutes a new phone can pair. Nothing on
+   the board shows this; the log line is `BLE: pairing mode on`.
+2. In the app, add an RNode over Bluetooth. The board is named `RNode` plus four characters.
+3. PIN `123456`.
+
+A phone that has paired reconnects by itself from then on, with no PIN and no button, including after
+the board restarts. A phone that has not paired is refused outside those two minutes.
+
+### Radio settings in the app
+
+The board has no LoRa radio. It stores whatever the app sets and reports the same values back, because
+the app checks them. None of them changes anything on the air. What they do change is the speed the app
+believes the link has, and the app paces itself and sets its timeouts from that.
+
+Use these. They are the settings the photo and the voice call were shown with:
+
+| Setting | Value |
+|---|---|
+| Frequency | Any value the app accepts. 923.5 MHz was used. |
+| Bandwidth | 125 kHz |
+| Spreading factor | 5 |
+| Coding rate | 5 (4/5) |
+| Transmit power | Any value. Not used. |
+
+With these the app works to 15,625 bit/s.
+
+What was tried, all on 2026-12-02 with Columba on an iPhone, one board:
+
+| Bandwidth, spreading factor, coding rate | Speed the app assumes | Text | Photo | Voice call |
+|---|---|---|---|---|
+| 125 kHz, 7, 7 | 3,906 bit/s | not tried | delivered | not tried |
+| 125 kHz, 5, 5 | 15,625 bit/s | delivered | delivered, highest quality | one short call, good |
+| 250 kHz, 7, 5 | 10,937 bit/s | not tried | no result: the HaLow radio had stalled | not tried |
+| 500 kHz, 6, 7 | 26,785 bit/s | delivered | the app restarted its Reticulum process, four times of four | not tried |
+
+The real rate over Bluetooth and HaLow was well above the assumed speed in every run that worked. A
+transfer of about 400 packets finished in under a minute while the app assumed 3,906 bit/s.
+
+### What to expect
+
+- The Bluetooth side is in Reticulum's access point mode. The board does not push the mesh's announces
+  to the phone. The app learns a destination when it asks for its path.
+- The phone must be within Bluetooth range of the board.
+- If messages stop going out while the app still shows the RNode as connected, the HaLow side may have
+  stalled (see "Things to know"). Power-cycle the board.
+
 ## Things to know
 
+- **The HaLow radio sometimes stalls.** The log shows `Transmit blocked: 6` once a second and nothing
+  is received. Seen several times on 2026-12-02 on the Bluetooth image. The watchdog restarts the board
+  if the Reticulum task is stuck behind it for 30 seconds; if not, the board looks alive but passes
+  nothing until it is power-cycled. The cause is not known.
+- **The Bluetooth PIN is public** (`123456` unless you change `CONFIG_RNS_BLE_PIN`). Pairing needs the
+  button, so it needs the board in hand.
 - **The mesh passphrase is fixed and public.** It is compiled into the HaLow library this project uses.
   Any node built from this source can join your mesh. Reticulum still encrypts its own traffic.
 - **OpenWrt HaLow routers** needed management frame protection turned off on their mesh interface
@@ -287,18 +359,29 @@ A board with no button wired can set `CONFIG_RNS_BUTTON_GPIO=-1`.
 - **Mesh forwarding off (`CONFIG_EXAMPLE_MESH_LEAF=y`).** The board then talks only to radios it hears
   directly, plus broadcasts. It cannot open a TCP link to a host on a router's Ethernet port, so use it
   only with UDP-only settings.
-- **Replies longer than one packet do not work** from this node to Python Reticulum. Keep pages short.
+- **Keep the board's own page short.** A long reply sent by the board itself failed over TCP until
+  2026-12-02. The cause is patched and passes on a computer, but has not been tried on a board, so the
+  build still refuses a page over 400 bytes.
 - **Private keys in flash.** With `CONFIG_RNS_STORE_IDENTITY=y` two 64-byte private keys sit in the
   board's flash unencrypted. Anyone who can plug into the board's USB port can read them and pose as that
   node. To wipe them, erase the `nvs` partition (offset 0x9000, size 0x6000). The board makes new ones
   at the next start.
-- **Watchdog.** If the Reticulum task stops running for 30 seconds the board restarts itself. This is
-  switched on. It has not been seen to fire.
+- **Watchdog.** If the Reticulum task stops running for 30 seconds the board restarts itself. Seen to
+  fire and bring the board back twice on 2026-12-02, each time behind a stalled HaLow radio.
 - **Routers keep their own forwarding switch.** `CONFIG_EXAMPLE_MESH_LEAF=y` only changes the board. On
   the OpenWrt HaLow routers we use, mesh forwarding was turned off with
   `uci set mesh11sd.mesh_params.mesh_fwding=0; uci commit; wifi reload`.
 
 ## What has and has not been shown
+
+Shown on 2026-12-02, one board with the Bluetooth image, Columba on an iPhone:
+
+- Pairing with the PIN after the 5 second hold. Reconnecting without it afterwards.
+- Text messages delivered to a device four hops away in one to two seconds.
+- A 1,054 byte message (a link through the board and a multi-part transfer) delivered in one second.
+- A photo at the app's highest quality, and one short voice call, at 125 kHz, spreading factor 5,
+  coding rate 5.
+- Not shown: Android, any other app, a long call, more than one phone, range.
 
 Shown on the bench, 2026-11-19, two boards and one Pi, United States, channel 43:
 

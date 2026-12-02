@@ -13,6 +13,8 @@ extern "C" {
 #endif
 
 #define NODE_PORTAL_USER "admin"
+#define NODE_FW_VERSION "0.3.0"
+#define NODE_SERIAL_STATUS_S 60   /* status lines reach the USB console this often; the log on the settings page keeps every one */
 
 typedef struct {
     bool companion;          /* true: 2.4 GHz access point and TCP server on. false: standalone, 2.4 GHz off. */
@@ -34,9 +36,13 @@ bool node_using_default_ap_pass(void);
 bool node_using_default_portal_pass(void);
 void node_button_start(void);
 
+/* RnodeBle.cpp */
+void node_ble_pairing_open(void);                     /* let a new phone pair for a short while */
+
 /* nodelog.c */
 void node_log_init(void);
 int node_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));  /* console and log */
+void node_status(bool serial, const char *fmt, ...) __attribute__((format(printf, 2, 3)));  /* always to the log; to the console only if serial */
 size_t node_log_size(void);                            /* most bytes node_log_copy can return */
 size_t node_log_copy(char *out, size_t max);           /* oldest first; returns bytes written */
 size_t node_events_size(void);

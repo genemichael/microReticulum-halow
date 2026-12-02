@@ -295,7 +295,14 @@ static esp_err_t root_get(httpd_req_t *req)
     {
         send_esc(req, line);
     }
-    httpd_resp_sendstr_chunk(req, "</pre><p><a class='btn' href='/log'>View the log</a> <a class='btn' href='/events'>Connections and restarts</a></p>");
+    httpd_resp_sendstr_chunk(req, "</pre><p><a class='btn' href='/log'>View the log</a> <a class='btn' href='/events'>Connections and restarts</a>"
+                                  " <a class='btn' href='/log.txt'>Download the log</a></p>"
+                                  "<h2>Report a problem</h2><p class='note'>Firmware version " NODE_FW_VERSION ". Open an issue at"
+                                  " github.com/genemichael/microReticulum-halow/issues for every problem. This step is"
+                                  " required. Say which version this is and what you saw.</p>"
+                                  "<p class='note'>The log shows this board's MAC address, network addresses and Reticulum"
+                                  " hashes. If you would rather not post it in public, email it to hello@thisagaingm.com"
+                                  " and put the issue number in the subject.</p>");
 
     httpd_resp_sendstr_chunk(req, "<form method='POST' action='/save'><h2>Mode</h2>"
                                   "<label for='mode'>This board runs as</label><select id='mode' name='mode'>");
@@ -395,7 +402,7 @@ static esp_err_t reboot_post(httpd_req_t *req)
     return message_page(req, "Restarting.", false);
 }
 
-static esp_err_t send_text(httpd_req_t *req, bool events)
+static esp_err_t send_text_as(httpd_req_t *req, bool events, bool download)
 {
     size_t max = events ? node_events_size() : node_log_size();
     char *buf = malloc(max ? max : 1);
@@ -407,9 +414,25 @@ static esp_err_t send_text(httpd_req_t *req, bool events)
     size_t n = events ? node_events_copy(buf, max) : node_log_copy(buf, max);
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (download)
+    {
+        httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"rns-halow-log.txt\"");
+    }
     esp_err_t e = httpd_resp_send(req, buf, (ssize_t)n);
     free(buf);
     return e;
+}
+
+static esp_err_t send_text(httpd_req_t *req, bool events) { return send_text_as(req, events, false); }
+
+/* The same log as a file to save and send with a problem report. */
+static esp_err_t log_file_get(httpd_req_t *req)
+{
+    if (denied(req))
+    {
+        return ESP_OK;
+    }
+    return send_text_as(req, false, true);
 }
 
 static esp_err_t log_get(httpd_req_t *req)
@@ -469,6 +492,7 @@ void node_portal_start(void)
         { .uri = "/reboot", .method = HTTP_POST, .handler = reboot_post },
         { .uri = "/log", .method = HTTP_GET, .handler = log_get },
         { .uri = "/events", .method = HTTP_GET, .handler = events_get },
+        { .uri = "/log.txt", .method = HTTP_GET, .handler = log_file_get },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++)
     {

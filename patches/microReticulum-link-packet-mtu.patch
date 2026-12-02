@@ -1,0 +1,29 @@
+diff --git a/src/microReticulum/Packet.cpp b/src/microReticulum/Packet.cpp
+index f98c1cb..5e6ecb7 100644
+--- a/src/microReticulum/Packet.cpp
++++ b/src/microReticulum/Packet.cpp
+@@ -44,7 +44,8 @@ Packet::Packet(const Destination& destination, const Bytes& data) :
+ 		// Defaults are applied via Object's in-class member initializers
+ 		// (HEADER_1, DATA, CONTEXT_NONE, BROADCAST, FLAG_UNSET).
+ 		_object->_data = data;
+-		if (_object->_data.size() > MDU) {
++		// A link packet is limited by the link's own MTU, applied in the link constructor below.
++		if (_object->_data.size() > MDU && _object->_destination.type() != Type::Destination::LINK) {
+ 			_object->_truncated = true;
+ 			_object->_data.resize(MDU);
+ 		}
+@@ -71,6 +72,14 @@ Packet::Packet(const Link& link, const Bytes& data) :
+ 	TRACE("Creating packet with link...");
+ 	_object->_destination_link = link;
+ 	_object->_MTU = link.mtu();
++	{
++		const size_t link_mtu = link.mtu() ? link.mtu() : (size_t)Type::Reticulum::MTU;
++		const size_t link_limit = link_mtu - Type::Reticulum::HEADER_MAXSIZE - Type::Reticulum::IFAC_MIN_SIZE;
++		if (_object->_data.size() > link_limit) {
++			_object->_truncated = true;
++			_object->_data.resize(link_limit);
++		}
++	}
+ 	// CBA HACK: Need to re-build packed flags since Link was assigned
+ 	_object->_flags = get_packed_flags();
+ 	MEMF("Packet link object created, this: %p, data: %p", (void*)this, (void*)_object.get());

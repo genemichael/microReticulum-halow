@@ -1,0 +1,39 @@
+diff --git a/src/microReticulum/Transport.cpp b/src/microReticulum/Transport.cpp
+index f0c9498..69ff7bf 100644
+--- a/src/microReticulum/Transport.cpp
++++ b/src/microReticulum/Transport.cpp
+@@ -601,6 +601,7 @@ DestinationEntry empty_destination_entry;
+ 			// Process announces needing retransmission
+ 			if (OS::time() > (_announces_last_checked + _announces_check_interval)) {
+ 				std::vector<Bytes> completed_announces;
++				std::vector<std::pair<Bytes, AnnounceEntry>> held_reinserts;
+ 				for (auto& [destination_hash, announce_entry] : _announce_table) {
+ 					if (announce_entry._retries > 0 && announce_entry._retries >= Type::Transport::LOCAL_REBROADCASTS_MAX) {
+ 						TRACEF("Completed announce processing for %s, local rebroadcast limit reached", destination_hash.toHex().c_str());
+@@ -676,12 +677,9 @@ TRACEF("announce_destination: %s", announce_destination.hash().toHex().c_str());
+ 									//p Transport.announce_table[destination_hash] = held_entry
+ 									//_announce_table[destination_hash] = held_entry;
+ 									//_announce_table.insert_or_assign({destination_hash, held_entry});
+-									_announce_table.erase(destination_hash);
+-									// CBA ACCUMULATES
+-									_announce_table.insert({destination_hash, held_entry});
++									// Done after the loop: erasing the entry this loop is standing on invalidates its iterator.
++									held_reinserts.push_back({destination_hash, held_entry});
+ 									DEBUG("Reinserting held announce into table");
+-									// CBA IMMEDIATE CULL
+-									cull_announce_table();
+ 								}
+ 							}
+ 						}
+@@ -691,6 +689,11 @@ TRACEF("announce_destination: %s", announce_destination.hash().toHex().c_str());
+ 				for (const auto& destination_hash : completed_announces) {
+ 					_announce_table.erase(destination_hash);
+ 				}
++				for (const auto& held : held_reinserts) {
++					_announce_table.erase(held.first);
++					_announce_table.insert({held.first, held.second});
++				}
++				cull_announce_table();
+ 
+ 				_announces_last_checked = OS::time();
+ 			}

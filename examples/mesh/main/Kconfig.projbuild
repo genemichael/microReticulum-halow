@@ -97,11 +97,47 @@ config RNS_PORTAL_PASSWORD
 	    Used until the owner saves another one on the settings page. The default is
 	    public, so the settings page warns until it is changed.
 
+config RNS_BLE_RNODE
+	bool "Bluetooth: appear to phone apps as an RNode"
+	default n
+	depends on BT_NIMBLE_ENABLED
+	help
+	    The board offers the Bluetooth LE service an RNode offers. A phone app that can use
+	    an RNode (Sideband, Columba, Ratspeak) pairs with it and uses it as its radio. There
+	    is no LoRa radio: the frequency, bandwidth, spreading factor, coding rate and power
+	    the app sets are kept and reported back, and change nothing. Packets go between the
+	    app and this node's Reticulum transport, which carries them on HaLow.
+
+	    The app works out a link speed from those settings and paces itself to it. Bandwidth
+	    500 kHz with spreading factor 6 is the fastest it will assume (37.5 kbit/s at coding
+	    rate 4/5).
+
+	    Needs the Bluetooth settings in boards/rc32-68/sdkconfig.ble-rnode.
+
+config RNS_BLE_PIN
+	int "Bluetooth pairing PIN (six digits)"
+	default 123456
+	range 0 999999
+	depends on RNS_BLE_RNODE
+	help
+	    The board has no display, so the PIN is fixed. Anyone who knows it and can press
+	    the button can pair. Reticulum traffic is encrypted end to end whatever the PIN.
+
+config RNS_BLE_PAIR_WINDOW_S
+	int "Bluetooth pairing mode length, seconds"
+	default 120
+	range 10 600
+	depends on RNS_BLE_RNODE
+	help
+	    A phone that is not paired yet can pair only for this long after the button is held
+	    5 s and released. A phone already paired reconnects at any time.
+
 config RNS_BUTTON_GPIO
 	int "Setup button GPIO (-1 for none)"
 	default 0
 	range -1 48
 	help
+	    Held 5 s and released: Bluetooth pairing mode (images with Bluetooth).
 	    Held 10 s and released: one start with the access point and settings page on.
 	    Held 20 s and released: saved settings erased. GPIO0 is the user button on the
 	    RC32-68.

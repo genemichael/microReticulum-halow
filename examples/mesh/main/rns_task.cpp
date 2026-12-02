@@ -24,6 +24,7 @@
 
 #include "sdkconfig.h"
 #include "node.h"
+#include "RnodeBle.h"
 #define printf node_printf   // console lines also go to the log shown on the settings page
 #define RNS_PI_HOST          CONFIG_RNS_TCP_HOST
 #define RNS_PI_PORT          CONFIG_RNS_TCP_PORT
@@ -38,6 +39,8 @@ static RNS::Interface server_interfaces[TcpServer::MAX_SLOTS] = {
 	RNS::Interface(RNS::Type::NONE), RNS::Interface(RNS::Type::NONE),
 	RNS::Interface(RNS::Type::NONE), RNS::Interface(RNS::Type::NONE) };
 static const char* const server_slot_names[TcpServer::MAX_SLOTS] = { "TcpServerClient1", "TcpServerClient2", "TcpServerClient3", "TcpServerClient4" };
+static RNS::Interface ble_interface(RNS::Type::NONE);
+static bool ble_registered = false;
 static RNS::Identity identity({RNS::Type::NONE});
 static RNS::Destination destination({RNS::Type::NONE});
 
@@ -173,6 +176,15 @@ static void rns_task(void*) {
 			}
 		}
 
+		// Bluetooth: the board seen as an RNode by a phone app. Access point mode, so the mesh's
+		// announces are not all pushed down the Bluetooth link; the phone asks for the paths it wants.
+		if (RNS::InterfaceImpl* ble = rnode_ble_create()) {
+			ble_interface = ble;
+			ble_interface.mode(RNS::Type::Interface::MODE_ACCESS_POINT);
+			RNS::Transport::register_interface(ble_interface);
+			ble_registered = true;
+		}
+
 		reticulum = RNS::Reticulum();   // calls RNG.begin()
 
 		// The library only limits these tables when the app sets the limits. Left unset, the
@@ -202,6 +214,7 @@ static void rns_task(void*) {
 		if (tcp) tcp_interface.start();
 		if (tcp2) tcp_interface2.start();
 		if (udp) udp_interface.start();
+		if (ble_registered && !ble_interface.start()) printf("RNS: Bluetooth did not start; the node carries on without it\n");
 		if (server) {
 			for (int i = 0; i < CONFIG_RNS_TCP_SERVER_CLIENTS && i < TcpServer::MAX_SLOTS; i++) server_interfaces[i].start();
 			printf("RNS: TCP server for phones on the 2.4 GHz access point, port %d\n", CONFIG_RNS_TCP_SERVER_PORT);
@@ -263,7 +276,9 @@ static void rns_task(void*) {
 
 			if (now - last_status_ms >= RNS_STATUS_EVERY_S * 1000ULL) {
 				last_status_ms = now;
-				printf("RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u udp_uni_tx=%u udp_dup_rx=%u udp_nbrs=%u srv_listening=%d srv_clients=%d srv_tx=%u srv_rx=%u heap_free=%u heap_min=%u\n",
+				static unsigned status_n = 0;
+				const unsigned every = (NODE_SERIAL_STATUS_S / RNS_STATUS_EVERY_S) ? (NODE_SERIAL_STATUS_S / RNS_STATUS_EVERY_S) : 1;
+				node_status((status_n++ % every) == 0, "RNS: status tcp_connected=%d tx_frames=%u rx_frames=%u tcp2_connected=%d tx2_frames=%u rx2_frames=%u udp_online=%d udp_tx=%u udp_rx=%u udp_tx_err=%u udp_uni_tx=%u udp_dup_rx=%u udp_nbrs=%u srv_listening=%d srv_clients=%d srv_tx=%u srv_rx=%u heap_free=%u heap_min=%u\n",
 					(int)tcp_up, (unsigned)(tcp ? tcp->tx_frames() : 0), (unsigned)(tcp ? tcp->rx_frames() : 0),
 					(int)(tcp2 ? tcp2->connected() : 0), (unsigned)(tcp2 ? tcp2->tx_frames() : 0), (unsigned)(tcp2 ? tcp2->rx_frames() : 0),
 					(int)(udp ? udp->online() : 0), (unsigned)(udp ? udp->tx_frames() : 0), (unsigned)(udp ? udp->rx_frames() : 0), (unsigned)(udp ? udp->tx_errors() : 0),
@@ -271,6 +286,11 @@ static void rns_task(void*) {
 					(int)(server ? server->listening() : 0), (int)(server ? server->clients() : 0), (unsigned)(server ? server->tx_frames() : 0), (unsigned)(server ? server->rx_frames() : 0),
 					(unsigned)heap_caps_get_free_size(MALLOC_CAP_DEFAULT),
 					(unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_DEFAULT));
+				if (ble_registered) {
+					char ble[160];
+					rnode_ble_status(ble, sizeof(ble));
+					node_status(((status_n - 1) % every) == 0, "RNS: status %s\n", ble);
+				}
 			}
 		}
 		catch (const std::exception& e) {

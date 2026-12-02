@@ -342,9 +342,14 @@ void app_main(void)
         uint8_t n_sig = mmwlan_mesh_peer_signals(sig, UMAC_MESH_MAX_PEERS);
         uint8_t n_peers = mmwlan_mesh_peer_count(NULL);
 
-        ESP_LOGI(TAG, "uptime=%" PRIu32 "s established_peers=%u gates_known=%u heap=%" PRIu32
-                      " boots=%" PRIu32 " last_restart=%s%s%s mode=%s",
-                 uptime_s, (unsigned)n_peers, (unsigned)mmwlan_mesh_gate_count(),
+        /* Every status line goes into the log on the settings page. The USB console gets one
+         * set a minute. */
+        const bool serial = (uptime_s % NODE_SERIAL_STATUS_S) == 0;
+        const uint32_t ts = esp_log_timestamp();
+
+        node_status(serial, "I (%" PRIu32 ") mesh: uptime=%" PRIu32 "s established_peers=%u gates_known=%u heap=%" PRIu32
+                      " boots=%" PRIu32 " last_restart=%s%s%s mode=%s\n",
+                 ts, uptime_s, (unsigned)n_peers, (unsigned)mmwlan_mesh_gate_count(),
                  esp_get_free_heap_size(), boots, reset_reason_name(reset_reason),
                  g_restart_note[0] ? "/" : "", g_restart_note,
                  node_setup_session() ? "setup" : (node_cfg()->companion ? "companion" : "standalone"));
@@ -356,13 +361,13 @@ void app_main(void)
             const char *st = sig[i].link_state < 6 ? link_names[sig[i].link_state] : "?";
             if (sig[i].has_signal)
             {
-                ESP_LOGI(TAG, "  peer[%u] " MACSTR " link=%s rssi=%d dBm noise=%d dBm snr=%d dB beacon_age=%" PRIu32 " ms",
-                         i, MAC2STR(sig[i].mac), st, (int)sig[i].rssi_dbm, (int)sig[i].noise_dbm,
+                node_status(serial, "I (%" PRIu32 ") mesh:   peer[%u] " MACSTR " link=%s rssi=%d dBm noise=%d dBm snr=%d dB beacon_age=%" PRIu32 " ms\n",
+                         ts, i, MAC2STR(sig[i].mac), st, (int)sig[i].rssi_dbm, (int)sig[i].noise_dbm,
                          (int)sig[i].rssi_dbm - (int)sig[i].noise_dbm, sig[i].age_ms);
             }
             else
             {
-                ESP_LOGI(TAG, "  peer[%u] " MACSTR " link=%s rssi=none-yet", i, MAC2STR(sig[i].mac), st);
+                node_status(serial, "I (%" PRIu32 ") mesh:   peer[%u] " MACSTR " link=%s rssi=none-yet\n", ts, i, MAC2STR(sig[i].mac), st);
             }
         }
     }
