@@ -43,8 +43,6 @@
 #include "mmwlan.h"
 #include "umac/mesh/umac_mesh.h"
 
-#define MESH_ID          CONFIG_EXAMPLE_MESH_ID
-#define MESH_S1G_CHAN    CONFIG_EXAMPLE_MESH_S1G_CHANNEL
 #define MESH_MAX_PLINKS  CONFIG_EXAMPLE_MESH_MAX_PLINKS
 #define MESH_IPV4_PREFIX CONFIG_EXAMPLE_MESH_IPV4_PREFIX
 #define MESH_NETMASK     "255.255.255.0"
@@ -343,23 +341,36 @@ void app_main(void)
 
     struct mmwlan_mesh_args args = { 0 };
     memcpy(args.if_addr, g_mesh_mac, sizeof(g_mesh_mac));
-    memcpy(args.mesh_id, MESH_ID, strlen(MESH_ID));
-    args.mesh_id_len = strlen(MESH_ID);
-    args.s1g_chan_num = MESH_S1G_CHAN;
+    /* Mesh ID and channel: saved on the settings page, else the values built into the image. */
+    const char *mesh_id = node_cfg()->mesh_id;
+    const unsigned mesh_chan = node_cfg()->chan;
+    memcpy(args.mesh_id, mesh_id, strlen(mesh_id));
+    args.mesh_id_len = strlen(mesh_id);
+    args.s1g_chan_num = (uint8_t)mesh_chan;
     args.beacon_interval_tu = 100;
     args.max_plinks = MESH_MAX_PLINKS;
 
-    ESP_LOGI(TAG, "starting mesh (id=\"%s\" chan=%d mac=" MACSTR ")",
-             MESH_ID, MESH_S1G_CHAN, MAC2STR(g_mesh_mac));
+    ESP_LOGI(TAG, "starting mesh (id=\"%s\" chan=%u mac=" MACSTR ")",
+             mesh_id, mesh_chan, MAC2STR(g_mesh_mac));
 
     enum mmwlan_status status = mmwlan_mesh_start(&args);
     if (status != MMWLAN_SUCCESS)
     {
+        if (!node_cfg_mesh_is_builtin())
+        {
+            /* Most likely a channel number this country does not have. Go back to the built-in
+             * mesh ID and channel so the board is not left off the air. Other settings stay. */
+            ESP_LOGE(TAG, "the radio refused the saved mesh settings (channel %u, status=%d). Forgetting the saved"
+                          " mesh ID and channel: %s. Restarting.", mesh_chan, (int)status,
+                     node_cfg_drop_mesh() ? "done" : "FAILED");
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            node_restart("saved-channel-refused");
+        }
         ESP_LOGE(TAG, "mmwlan_mesh_start failed, status=%d. Restarting in 10 s.", (int)status);
         vTaskDelay(pdMS_TO_TICKS(10000));
         node_restart("mesh-start-failed");
     }
-    ESP_LOGI(TAG, "mesh interface up, beaconing on channel %d", MESH_S1G_CHAN);
+    ESP_LOGI(TAG, "mesh interface up, beaconing on channel %u", mesh_chan);
     ESP_LOGI(TAG, "firmware advertises A-MPDU: %d", mmwlan_ampdu_capability_advertised());
 
     extern void rns_task_start(void); rns_task_start();

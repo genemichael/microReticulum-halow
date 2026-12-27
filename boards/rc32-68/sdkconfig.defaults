@@ -27,7 +27,7 @@ CONFIG_MM_BCF_FILE="bcf_HC01_V2_3V3.mbin"
 # PLACEHOLDERS. Real mesh name, channel, subnet and Reticulum server go in the git-ignored
 # file boards/rc32-68/sdkconfig.local (copy sdkconfig.local.example).
 CONFIG_EXAMPLE_MESH_S1G_CHANNEL=43
-CONFIG_EXAMPLE_MESH_ID="example-mesh"
+CONFIG_EXAMPLE_MESH_ID="rns-halow"
 CONFIG_EXAMPLE_MESH_IPV4_PREFIX="10.9.9."
 CONFIG_RNS_TCP_HOST="192.0.2.10"
 CONFIG_RNS_TCP_PORT=4242

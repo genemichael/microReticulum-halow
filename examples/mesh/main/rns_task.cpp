@@ -110,9 +110,14 @@ static bool mesh_has_address() {
 }
 
 static void rns_task(void*) {
-	printf("RNS: waiting for the mesh interface to be up with an address\n");
-	while (!mesh_has_address()) vTaskDelay(pdMS_TO_TICKS(500));
-	printf("RNS: mesh interface up, starting Reticulum\n");
+	// Give the HaLow side a few seconds, then start regardless. The HaLow network interface only
+	// comes up once a first peer links, and a board with nobody in range must still start
+	// Reticulum, Bluetooth and the TCP server for phones. The UDP and TCP interfaces open their
+	// own sockets later, when the HaLow side has an address (they retry by themselves).
+	printf("RNS: waiting up to 8 s for the mesh interface to be up with an address\n");
+	for (int i = 0; i < 16 && !mesh_has_address(); i++) vTaskDelay(pdMS_TO_TICKS(500));
+	if (mesh_has_address()) printf("RNS: mesh interface up, starting Reticulum\n");
+	else printf("RNS: no HaLow peer yet, starting Reticulum anyway; the HaLow interfaces join when a peer links\n");
 
 	TcpClientInterface* tcp = nullptr;
 	TcpClientInterface* tcp2 = nullptr;   // optional second server, see CONFIG_RNS_TCP_HOST2

@@ -33,7 +33,7 @@
 static const char *TAG = "portal";
 
 #define AP_IFKEY "WIFI_AP_DEF"
-#define BODY_MAX 640
+#define BODY_MAX 832
 
 static uint32_t ap_addr(void) /* network byte order, 0 if the access point is not up */
 {
@@ -318,7 +318,18 @@ static esp_err_t root_get(httpd_req_t *req)
     httpd_resp_sendstr_chunk(req, "'><label for='appass'>Password (8 to 63 characters, empty for an open network)</label>"
                                   "<input type='text' id='appass' name='appass' maxlength='63' autocomplete='off' value='");
     send_esc(req, c->ap_pass);
-    httpd_resp_sendstr_chunk(req, "'><h2>Settings page</h2><label for='ppass'>New password for this page"
+    httpd_resp_sendstr_chunk(req, "'><h2>HaLow mesh</h2><label for='meshid'>Mesh ID</label>"
+                                  "<input type='text' id='meshid' name='meshid' maxlength='32' autocomplete='off' value='");
+    send_esc(req, c->mesh_id);
+    snprintf(line, sizeof(line), "'><label for='chan'>Channel number</label>"
+                                 "<input type='text' id='chan' name='chan' maxlength='3' inputmode='numeric' value='%u'>",
+             (unsigned)c->chan);
+    httpd_resp_sendstr_chunk(req, line);
+    httpd_resp_sendstr_chunk(req, "<p class='note'>Every HaLow device on your network must use the same mesh ID and"
+                                  " channel. A board with different values cannot hear the others. The channel number"
+                                  " also sets the channel width, and must be one your country allows. If the radio"
+                                  " refuses the number, the board goes back to its built-in mesh ID and channel.</p>"
+                                  "<h2>Settings page</h2><label for='ppass'>New password for this page"
                                   " (leave empty to keep the current one)</label>"
                                   "<input type='password' id='ppass' name='ppass' maxlength='32' autocomplete='new-password'>"
                                   "<p class='note'>The login user is always admin.</p>"
@@ -339,12 +350,22 @@ static esp_err_t save_post(httpd_req_t *req)
     {
         return ESP_OK;
     }
-    char body[BODY_MAX], mode[4], ppass[40];
+    char body[BODY_MAX], mode[4], ppass[40], chan[8];
     node_cfg_t c = *node_cfg();
     if (!read_body(req, body, sizeof(body)) || !form_field(body, "mode", mode, sizeof(mode))
-        || !form_field(body, "ssid", c.ssid, sizeof(c.ssid)) || !form_field(body, "appass", c.ap_pass, sizeof(c.ap_pass)))
+        || !form_field(body, "ssid", c.ssid, sizeof(c.ssid)) || !form_field(body, "appass", c.ap_pass, sizeof(c.ap_pass))
+        || !form_field(body, "meshid", c.mesh_id, sizeof(c.mesh_id)) || !form_field(body, "chan", chan, sizeof(chan)))
     {
         return message_page(req, "Not saved: the form was incomplete or a value was too long.", true);
+    }
+    {
+        char *end = NULL;
+        long v = strtol(chan, &end, 10);
+        if (chan[0] == 0 || *end != 0 || v < 1 || v > 255)
+        {
+            return message_page(req, "Not saved: the HaLow channel must be a number from 1 to 255.", true);
+        }
+        c.chan = (uint16_t)v;
     }
     c.companion = (mode[0] == '1');
     if (form_field(body, "ppass", ppass, sizeof(ppass)) && ppass[0] != 0)
@@ -366,8 +387,8 @@ static esp_err_t save_post(httpd_req_t *req)
     {
         return message_page(req, "Not saved: writing to flash failed.", true);
     }
-    ESP_LOGW(TAG, "settings saved from the page: mode %s, access point name \"%s\"", c.companion ? "companion" : "standalone",
-             c.ssid);
+    ESP_LOGW(TAG, "settings saved from the page: mode %s, access point name \"%s\", HaLow channel %u", c.companion ? "companion" : "standalone",
+             c.ssid, (unsigned)c.chan);
     restart_soon("settings-saved");
     return message_page(req,
                         c.companion ? "Saved. The board is restarting. Join its WiFi again, using the new name and"

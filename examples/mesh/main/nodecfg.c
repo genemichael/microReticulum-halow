@@ -76,12 +76,14 @@ void node_cfg_defaults(node_cfg_t *c)
     }
     strlcpy(c->ap_pass, CONFIG_RNS_AP_PASSWORD, sizeof(c->ap_pass));
     strlcpy(c->portal_pass, CONFIG_RNS_PORTAL_PASSWORD, sizeof(c->portal_pass));
+    strlcpy(c->mesh_id, CONFIG_EXAMPLE_MESH_ID, sizeof(c->mesh_id));
+    c->chan = (uint16_t)CONFIG_EXAMPLE_MESH_S1G_CHANNEL;
 }
 
 bool node_cfg_valid(const node_cfg_t *c, const char **why)
 {
     const char *w = NULL;
-    size_t n = strlen(c->ssid), p = strlen(c->ap_pass), q = strlen(c->portal_pass);
+    size_t n = strlen(c->ssid), p = strlen(c->ap_pass), q = strlen(c->portal_pass), m = strlen(c->mesh_id);
     if (n < 1 || n > 32 || !printable(c->ssid))
     {
         w = "The access point name must be 1 to 32 plain characters.";
@@ -93,6 +95,14 @@ bool node_cfg_valid(const node_cfg_t *c, const char **why)
     else if (q < 1 || q > 32 || !printable(c->portal_pass))
     {
         w = "The settings page password must be 1 to 32 plain characters.";
+    }
+    else if (m < 1 || m > 32 || !printable(c->mesh_id))
+    {
+        w = "The mesh ID must be 1 to 32 plain characters.";
+    }
+    else if (c->chan < 1 || c->chan > 255)
+    {
+        w = "The HaLow channel must be a number from 1 to 255.";
     }
     if (why)
     {
@@ -137,6 +147,15 @@ static void load(void)
     {
         any = true;
     }
+    len = sizeof(c.mesh_id);
+    if (nvs_get_str(h, "meshid", c.mesh_id, &len) == ESP_OK)
+    {
+        any = true;
+    }
+    if (nvs_get_u16(h, "chan", &c.chan) == ESP_OK)
+    {
+        any = true;
+    }
     nvs_close(h);
 
     const char *why = NULL;
@@ -165,6 +184,7 @@ void node_cfg_init(void)
     ESP_LOGW(TAG, "firmware version " NODE_FW_VERSION);
     ESP_LOGW(TAG, "mode: %s%s, access point name \"%s\"", s_cfg.companion ? "companion" : "standalone",
              s_setup ? " (setup session for this start)" : "", s_cfg.ssid);
+    ESP_LOGW(TAG, "HaLow mesh ID and channel: %s", node_cfg_mesh_is_builtin() ? "the ones built into the image" : "saved on this board");
 }
 
 const node_cfg_t *node_cfg(void) { return &s_cfg; }
@@ -195,6 +215,28 @@ bool node_cfg_save(const node_cfg_t *c)
               && nvs_set_str(h, "ssid", c->ssid) == ESP_OK
               && nvs_set_str(h, "appass", c->ap_pass) == ESP_OK
               && nvs_set_str(h, "ppass", c->portal_pass) == ESP_OK
+              && nvs_set_str(h, "meshid", c->mesh_id) == ESP_OK
+              && nvs_set_u16(h, "chan", c->chan) == ESP_OK
+              && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+
+bool node_cfg_mesh_is_builtin(void)
+{
+    return strcmp(s_cfg.mesh_id, CONFIG_EXAMPLE_MESH_ID) == 0 && s_cfg.chan == (uint16_t)CONFIG_EXAMPLE_MESH_S1G_CHANNEL;
+}
+
+/* Used when the radio refuses the saved channel, so a wrong number cannot leave a board off the air. */
+bool node_cfg_drop_mesh(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(CFG_NS, NVS_READWRITE, &h) != ESP_OK)
+    {
+        return false;
+    }
+    esp_err_t a = nvs_erase_key(h, "meshid"), b = nvs_erase_key(h, "chan");
+    bool ok = (a == ESP_OK || a == ESP_ERR_NVS_NOT_FOUND) && (b == ESP_OK || b == ESP_ERR_NVS_NOT_FOUND)
               && nvs_commit(h) == ESP_OK;
     nvs_close(h);
     return ok;

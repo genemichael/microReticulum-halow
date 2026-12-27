@@ -7,6 +7,21 @@ MM6108 Wi-Fi HaLow radio, 902 to 928 MHz in the US). It runs
 **Status: experiment, not a product.** A few boards run it on one small network. What has been shown on
 hardware and what has not is listed below. Read that list before you rely on anything here.
 
+## The public mesh
+
+Everything here is set up to join one shared network, so that boards built by different people find
+each other without any arranging:
+
+| Setting | Value |
+|---|---|
+| Mesh ID | `rns-halow` |
+| Country and channel | `US`, S1G channel 43 (923.5 MHz, 1 MHz wide) |
+| Address range | `10.9.9.x`, each board picks its own from its MAC |
+| Reticulum | UDP broadcast on port 4242, mesh forwarding off |
+
+A plain build uses these. The mesh passphrase is fixed and public (see "Things to know"), so this is an
+open network. Reticulum encrypts its own traffic.
+
 ## What the image does
 
 - Joins an 802.11s HaLow mesh and gives itself a static address in a /24 you choose.
@@ -25,7 +40,8 @@ hardware and what has not is listed below. Read that list before you rely on any
   settings the app sends, reports them back, and carries the app's packets onto HaLow. In this image the
   2.4 GHz access point stays off, because the two together ran the board out of memory.
 - Serves a settings page at `http://192.168.4.1/` on its access point: mode, access point name and
-  password, the page's own password, the board's status, and its recent log. Each board names its access
+  password, the HaLow mesh ID and channel number, the page's own password, the board's status, and its
+  recent log. Changing the mesh ID or channel needs no reflash. Each board names its access
   point `RNS-HaLow-` plus the last four characters of its MAC until the owner changes it.
 - Has a setup button (the user button, GPIO0). Held 10 seconds and released, the access point and settings
   page come up for one start, even in standalone mode. Held 20 seconds and released, the saved settings
@@ -66,6 +82,11 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 - A picture sent between two phone apps arrived with two boards relaying it in between, as reported by
   the person who sent it (2026-12-01). The boards only passed it on. See the next list for transfers the
   board itself sends.
+- The 10 second button hold bringing up the access point and settings page on two boards, one of them a
+  standalone board and one with the Bluetooth image (2026-12-25).
+- A new mesh ID saved from the settings page on two boards. Both restarted on the saved mesh ID and
+  linked to each other on it, and Reticulum packets passed between them over UDP. Their identities were
+  unchanged (2026-12-25).
 
 - **Bluetooth RNode image, one board, Columba on an iPhone (2026-12-02):**
   - Pairing with the fixed PIN after the 5 second button hold, and the phone reconnecting by itself
@@ -82,6 +103,10 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
   rate 5. The phone stayed connected on a walk with the board carried along.
 - The task watchdog restarting a board whose Reticulum task was stuck behind a stalled HaLow radio
   (2026-12-02, twice).
+- **The public mesh settings, 2026-12-27**, with two HD01 routers, one HT-H7608 and four boards: boards
+  flashed with the one-file image came up as new on `rns-halow` and linked by radio to the routers and to
+  each other with nothing set by hand; a computer cabled to one HD01 found a board's Reticulum destination
+  at 1 hop across the radio, and pinged a Pi cabled to a second HD01 across the radio.
 
 ## What is known to go wrong
 
@@ -103,8 +128,15 @@ HaLow routers running OpenWrt, and Python Reticulum on a Raspberry Pi class host
 ## What has not been shown
 
 - **Range.** Not tested yet.
-- **Saving settings, standalone mode and the button.** The code is in and builds. None of the three has
-  been tried on a board yet.
+- **Switching mode from the settings page, and the 20 second erase.** The code is in and builds. Neither
+  has been tried on a board yet. Saving a mesh ID and the 10 second hold have (see above).
+- **The channel field.** Only the mesh ID has been changed on a board. A different channel number has
+  not been saved on one, and the fallback for a channel the radio refuses has not been seen to act.
+- **A board joining HaLow after it started alone.** Up to 0.3.2 a board with no peer never started
+  Reticulum, Bluetooth or the TCP server for phones. From 0.3.3 it waits 8 seconds and starts anyway.
+  On 2026-12-26 one Bluetooth board with no peer in range started Reticulum and was advertising over
+  Bluetooth about 11 seconds after power on. A peer arriving afterwards, a phone connecting over
+  Bluetooth in that state, and the TCP server for phones in that state have not been seen yet.
 - **Voice calls, beyond one short one.** An earlier LXST call across two boards connected and lost almost
   all of its audio. One short call through the Bluetooth image worked. Nothing longer has been tried.
 - **A long reply sent by the board itself, on a board.** It failed over TCP until 2026-12-02. The cause
@@ -158,7 +190,9 @@ Its original README is kept as `docs/UPSTREAM-README-esp-halow-examples.md`.
 
 ## What is not in here
 
-- **Ready-made images.** You build your own. An image contains your network settings.
+- **Ready-made images in the repository.** `tools/make_image.sh` turns your build into one flashable
+  file (see "Flash"). An image contains Heltec's calibration file, whose sharing terms are not known to
+  us, which is why none is kept in git.
 - **Heltec's calibration file** (`bcf_HC01_V2_3V3.mbin`). Its redistribution terms are not known to us, so it is
   not included. It comes from Heltec's `ESP_HaLow` repository, `tools/bcf/libbcf_HC01_V2_L.a`:
 
@@ -168,9 +202,8 @@ Its original README is kept as `docs/UPSTREAM-README-esp-halow-examples.md`.
   ```
 
   The build also expects `bcf_HC01_V2_3V3.mbin.o` next to the `.mbin`.
-- **Network values.** The mesh name, subnet and addresses in git are placeholders.
-  Real values go in `boards/rc32-68/sdkconfig.local`, which is git-ignored.
-  Copy `boards/rc32-68/sdkconfig.local.example`.
+- **Private network values.** The values in git are the public mesh. If you want something else, put it
+  in `boards/rc32-68/sdkconfig.local`, which is git-ignored. Copy `boards/rc32-68/sdkconfig.local.example`.
 - **microReticulum and its dependencies.** Fetched into `deps/` (git-ignored) by `tools/fetch_deps.sh`
   at the commits and tags this was built with. microReticulum is at upstream commit `5dd9af9` (0.5.1 plus
   19 commits); the script then applies the three patches in `patches/`. If `deps/microReticulum` is
@@ -180,26 +213,70 @@ Its original README is kept as `docs/UPSTREAM-README-esp-halow-examples.md`.
 
 Needs ESP-IDF v5.4.2 installed (default location `~/esp/esp-idf`, override with `IDF_PATH`).
 
-```
-./tools/fetch_deps.sh
-cp boards/rc32-68/sdkconfig.local.example boards/rc32-68/sdkconfig.local   # then edit it
-RC_BCF_MBIN=/path/to/bcf_HC01_V2_3V3.mbin ./build.sh
-```
+1. Get the libraries this builds on:
 
-For the Bluetooth image (the board as an RNode, access point off), build with `RNS_BLE=1 ./build.sh`.
+   ```
+   ./tools/fetch_deps.sh
+   ```
 
-The image is `build/mesh/rc32-68/mesh.bin`, about 2.6 MB. The log is `build.log`.
+2. Get Heltec's calibration file, as described under "What is not in here".
+
+3. Optional: your own name and passwords. Skip this to build a board for the public mesh as it is.
+
+   ```
+   cp boards/rc32-68/sdkconfig.local.example boards/rc32-68/sdkconfig.local   # then edit it
+   ```
+
+4. Build one of the two images:
+
+   | Image | Command | What the board is |
+   |---|---|---|
+   | Transport | `RC_BCF_MBIN=/path/to/bcf_HC01_V2_3V3.mbin ./build.sh` | A HaLow repeater. Optional 2.4 GHz access point for phones. |
+   | Bluetooth RNode | `RNS_BLE=1 RC_BCF_MBIN=/path/to/bcf_HC01_V2_3V3.mbin ./build.sh` | Looks like an RNode to a phone app over Bluetooth, and carries its traffic on HaLow. |
+
+   Which one a board is depends on the image. Changing from one to the other means flashing again.
+
+The result is `build/mesh/rc32-68/mesh.bin`, about 2.6 MB. The log is `build.log`.
 
 ## Flash
+
+Two ways. Be sure which board is on the port.
+
+**Keep the board's settings and identities** (an update):
 
 ```
 PORT=/dev/cu.usbmodemXXX ./flash.sh
 ```
 
-This writes the bootloader, the partition table and the app. Be sure which board is on the port.
+This writes the bootloader, the partition table and the app, and leaves the settings area alone.
+
+**One file, for a new board or to hand to someone else:**
+
+```
+./tools/make_image.sh
+python -m esptool --chip esp32s3 -p /dev/cu.usbmodemXXX -b 460800 write_flash 0x0 build/rc32-68-halow.bin
+```
+
+`make_image.sh` merges the three parts into `build/rc32-68-halow.bin`. Anyone with `esptool` can write that
+one file at address 0, with no ESP-IDF installed (`pip install esptool`). It also covers the settings area,
+so the board starts as new: saved settings and identities are erased, and it makes fresh identities.
+
+A board flashed either way with the values in git joins the public mesh with nothing more to set.
 
 ## Things to know
 
+- **Not built for many boards in one place yet.** This has been run with a handful of boards. Three
+  limits in the code say a crowd will not work as it stands. None of them has been tested at size.
+  - *Addresses.* A board picks its HaLow address from its MAC, one of 64. Two boards can land on the
+    same one, and above 64 boards some must. Two boards that share an address drop each other's packets.
+  - *Peer links.* A board holds at most 16 mesh peer links (`UMAC_MESH_MAX_PEERS`). In a crowd it can
+    exchange frames with 16 others and no more. What it does with the 17th has not been looked at.
+  - *Airtime.* Every board is a Reticulum transport node, so each repeats every new announce it hears
+    once, and every packet also goes as a direct copy to up to 8 neighbours. With many boards in range
+    of each other that is a great deal of traffic on one channel.
+
+  Until these are dealt with, treat the default mesh ID as a way to try a few boards together, not as
+  one mesh for everyone to join.
 - **The mesh passphrase is fixed and public.** The fork has one mesh passphrase compiled into the library
   (`MESH_SAE_PASSWORD` in `umac/mesh/umac_mesh.c`). Every node built from this source shares it. Do not
   treat a mesh built from this as private. Reticulum still encrypts its own traffic.

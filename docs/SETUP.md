@@ -29,8 +29,8 @@ Write these down first. Every HaLow device on your network must agree on the fir
 |---|---|---|
 | Country code | `US` | Two letters. Sets the legal channels and power limit. |
 | S1G channel | `43` | Sets both frequency and bandwidth. See the table below. |
-| Mesh name (mesh ID) | `my-mesh` | Your choice. Same on every node. |
-| IPv4 subnet prefix | `10.9.9.` | Your choice. A /24. Must be the subnet your Pi is on. |
+| Mesh name (mesh ID) | `rns-halow` | The public mesh. Same on every node. |
+| IPv4 subnet prefix | `10.9.9.` | The public mesh's range. A /24. Your Pi needs an address in it. |
 | Reticulum UDP port | `4242` | Same on the boards and the Pi. |
 
 ### Channel numbers (United States)
@@ -257,6 +257,11 @@ The page has:
   the board, so this is the way to read the log without doing that. Both are lost at a restart.
 - **Mode:** companion or standalone.
 - **Access point:** name, and password (8 to 63 characters, or empty for an open network).
+- **HaLow mesh:** the mesh ID and the channel number. Every HaLow device on your network must use the
+  same two values, so a board you change cannot hear the others until they are changed too. The channel
+  number also sets the channel width (see part 1) and must be one your country allows. If the radio
+  refuses the number, the board forgets the saved mesh ID and channel, restarts, and comes back on the
+  ones built into its image. The network address range is still built into the image.
 - **Settings page:** a new password for the page.
 - **Restart** and **erase saved settings.**
 
@@ -349,6 +354,107 @@ transfer of about 400 packets finished in under a minute while the app assumed 3
   stalled (see "Things to know"). The board should restart itself within about two minutes. If it does
   not, power-cycle it.
 
+## Part 8: Heltec HaLow routers (HD01, HT-H7608) on the mesh
+
+These routers run OpenWrt with a Morse Micro radio. In mesh mode they bridge their Ethernet port and their
+2.4 GHz access point onto the HaLow mesh, so a computer plugged into one is on the mesh. Done on two HD01s
+and one HT-H7608 on 2026-12-27. The commands below are the ones that were run.
+
+A router needs three things: the mesh ID, mesh forwarding off, and a firewall that keeps trusting the mesh
+bridge. The channel (43) and the mesh passphrase were already right on all three.
+
+### First: the bridge name
+
+Two layouts were met. Find yours with `uci show wireless | grep "mode='mesh'" -A8 | grep network`.
+
+| Router as found | Network | Bridge |
+|---|---|---|
+| HD01 with its own address | `lan` | `br-lan` |
+| HD01 or HT-H7608 in bridge mode, no address of its own | `ahwlan` | `br-ahwlan` |
+
+### If the router refuses every login
+
+A router in bridge mode asks for an address (DHCP). While nothing answers, its firewall trusts no network
+at all: SSH and the web page are refused, pings come back "Destination Port Unreachable", and a Reticulum
+node running on the router hears nothing.
+
+Give it an address for a few minutes from the computer cabled to it. This runs only while you watch and
+saves nothing:
+
+```
+sudo dnsmasq --no-daemon --port=0 --interface=eth0 --bind-interfaces --dhcp-range=10.9.9.200,10.9.9.210,255.255.255.0,10m --dhcp-option=3 --dhcp-option=6 --log-dhcp
+```
+
+Watch for a `DHCPACK` line with the router's name, then log in at the address on that line
+(`ssh root@10.9.9.2xx`). Leave it running until the steps below are done. The range `.200` to `.210` is
+clear of the addresses boards give themselves (`.100` to `.163`).
+
+### The three settings
+
+On the router. Keep a copy first:
+
+```
+cp -r /etc/config /root/cfg-before-rns-halow
+```
+
+Make the firewall trust the mesh bridge all the time (bridge mode routers; use your bridge name):
+
+```
+uci add_list firewall.ahwlan.device='br-ahwlan' && uci commit firewall && /etc/init.d/firewall reload
+```
+
+Mesh forwarding off, so Reticulum carries every hop. The ordinary wireless setting is ignored on these
+routers; this is the one that works:
+
+```
+uci set mesh11sd.mesh_params.mesh_fwding='0' && uci commit mesh11sd
+```
+
+The mesh ID, last, because it restarts the radios:
+
+```
+uci set wireless.default_radio1.mesh_id='rns-halow' && uci commit wireless && wifi reload
+```
+
+Check after about 40 seconds:
+
+```
+uci get wireless.default_radio1.mesh_id; iw dev wlan0 get mesh_param mesh_fwding; iw dev wlan0 station dump | grep -E "Station|signal:|plink"
+```
+
+Expect `rns-halow`, `0`, and a station line with `ESTAB` for each mesh device in range. `iw dev wlan0 info`
+shows "channel 161 (5805 MHz)" on these routers whatever the real channel is; `morse_cli -i wlan0 channel`
+shows the real one.
+
+After the firewall change a router can be reached across the mesh at its link-local address, which never
+changes: `ssh root@fe80::...%eth0` from a computer on the mesh, with the router's own MAC in the address.
+
+Undo: copy the files back from `/root/cfg-before-rns-halow/config` and restart the router.
+
+### The computer behind the router
+
+A Pi or other Linux computer cabled to the router needs an address in `10.9.9.x` and the Reticulum
+interface from part 3. With NetworkManager, adding an address beside the one it has:
+
+```
+sudo nmcli con mod "<connection name>" +ipv4.addresses 10.9.9.10/24
+sudo nmcli device reapply eth0
+```
+
+Pick a number below `.100` or above `.163`, and different on each computer. Then set `forward_ip =
+10.9.9.255` in the `[[HaLow UDP]]` block and restart `rnsd`. Reticulum reads its settings only when it starts.
+
+### Shown, and not
+
+- Shown: a board linked by radio to an HD01 and to the HT-H7608 on `rns-halow`; a Reticulum path from a
+  computer cabled to one HD01, across the radio, to a board (1 hop); a ping from that computer across the
+  radio and a second HD01 to a Pi cabled to it; the HT-H7608 restarting with nothing handing out addresses
+  and answering by itself.
+- Not shown: Reticulum between the two cabled computers across the radio; a router as a repeater between
+  two devices out of each other's range.
+- One thing seen and not explained: an HT-H7608 with a computer cabled to it restarted each time a Mac
+  joined its 2.4 GHz access point. With the cable out it did not.
+
 ## Things to know
 
 - **The HaLow radio sometimes stalls.** The radio chip stops answering; about 90 seconds later the log
@@ -410,10 +516,21 @@ Shown on 2026-12-01:
 - The settings page on a phone: sign-in, the status box and the log page.
 - Three boards from the same source each came up with their own access point name.
 
+Shown on 2026-12-25, two boards:
+
+- The 10 second button hold bringing up the access point and settings page, on a standalone board and on
+  a board with the Bluetooth image.
+- A new mesh ID saved from the settings page on both. They restarted on it, linked to each other and
+  passed Reticulum packets over UDP, with their identities unchanged.
+
 Not shown:
 
 - Range. Not tested yet.
-- Saving settings, standalone mode and the button. None has been tried on a board yet.
+- Switching mode from the settings page, and the 20 second erase. Neither has been tried on a board yet.
+- A channel number changed from the settings page, and the fallback when the radio refuses one.
+- A board that started with no HaLow peer in range (new in 0.3.3) picking up a peer that arrives later.
+  The start itself was seen on one Bluetooth board on 2026-12-26: Bluetooth was advertising about 11
+  seconds after power on with no peer.
 - Whether routes through a board survive its restart.
 - Three or more boards in a line.
 - Any country or channel other than the one above.

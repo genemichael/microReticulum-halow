@@ -1,11 +1,12 @@
 # Copy to sdkconfig.local (git-ignored) and put your own values here. See docs/SETUP.md.
 
-# Radio: every HaLow device on your network must use the same three values.
+# Radio: every HaLow device on a network must use the same three values.
+# These are the public mesh: US, channel 43, mesh ID rns-halow. Keep them to join it.
 CONFIG_HALOW_COUNTRY_CODE="US"
 CONFIG_EXAMPLE_MESH_S1G_CHANNEL=43
-CONFIG_EXAMPLE_MESH_ID="your-mesh-name"
+CONFIG_EXAMPLE_MESH_ID="rns-halow"
 
-# Network: a /24 that your other devices are on. Host octet 0 = pick one from the MAC.
+# Network: the public mesh uses 10.9.9.x. Host octet 0 = pick one from the MAC.
 CONFIG_EXAMPLE_MESH_IPV4_PREFIX="10.9.9."
 CONFIG_EXAMPLE_MESH_HOST_OCTET=0
 
